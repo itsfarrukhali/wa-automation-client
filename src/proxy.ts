@@ -20,7 +20,6 @@ export function proxy(request: NextRequest) {
   const isVerified = hint === "verified";
 
   const isAuthPage = AUTH_PAGES.some((p) => pathname.startsWith(p));
-  const isVerifyPage = pathname.startsWith(VERIFY_PAGE);
   const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
 
   // Logged-in users shouldn't see login/signup/forgot-password
@@ -29,7 +28,7 @@ export function proxy(request: NextRequest) {
   }
 
   // Verified users shouldn't sit on the verify-email screen
-  if (isVerifyPage && isVerified) {
+  if (pathname === VERIFY_PAGE && isVerified && !request.nextUrl.searchParams.has("token")) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
