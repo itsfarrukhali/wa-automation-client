@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Bell, BriefcaseBusiness, CheckCircle2, Clock3, Loader2, PlugZap, RefreshCw, Sparkles } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { useQueryClient } from "@tanstack/react-query";
 import { Field } from "@/components/onboarding/field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,6 +36,7 @@ function messageFrom(error: unknown, fallback: string) {
 
 export default function SettingsPage() {
   const { token } = useAuth();
+  const queryClient = useQueryClient();
   const [profile, setProfile] = useState({ name: "", phone: "", landline: "", email: "" });
   const [preferences, setPreferences] = useState({
     emailNotifications: true, whatsappNotifications: true,
@@ -84,7 +86,6 @@ export default function SettingsPage() {
     try {
       const result = await getWhatsAppConnectionStatus(token);
       setConnection(result);
-      setShowReconnect(result.health === "invalid" || result.health === "not_configured");
     } catch (err) {
       setError(messageFrom(err, "Connection check failed"));
     } finally {
@@ -108,9 +109,6 @@ export default function SettingsPage() {
       .then((status) => {
         if (!active) return;
         setConnection(status);
-        setShowReconnect(
-          status.health === "invalid" || status.health === "not_configured",
-        );
       })
       .catch((err) => {
         if (active) setError(messageFrom(err, "Connection check failed"));
@@ -183,7 +181,9 @@ export default function SettingsPage() {
         accessToken: String(form.get("accessToken") ?? "").trim(),
       }, token as string);
       setConnectedNumber(business.whatsapp?.displayPhoneNumber || "Connected");
-      formElement.reset(); setShowReconnect(false); await loadConnection();
+      formElement.reset(); setShowReconnect(false);
+      await queryClient.invalidateQueries({ queryKey: ["workspace-status"] });
+      await loadConnection();
     } catch (err) {
       setError(messageFrom(err, "Connection failed"));
     } finally {
@@ -272,14 +272,15 @@ export default function SettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2 text-base"><PlugZap className="size-4" />WhatsApp connection</CardTitle><p className="text-sm text-muted-foreground">Credentials are protected and never displayed after saving.</p></CardHeader>
+          <CardHeader id="whatsapp"><CardTitle className="flex items-center gap-2 text-base"><PlugZap className="size-4" />WhatsApp connection</CardTitle><p className="text-sm text-muted-foreground">Optional: connect when you are ready to send and receive messages. Credentials are protected and never displayed after saving.</p></CardHeader>
           <CardContent className="space-y-4">
             {isChecking ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Checking stored connection...</div> : connection?.health === "healthy" ? (
               <div className="space-y-3">
                 <div className="flex items-start gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-3 text-sm text-emerald-900"><CheckCircle2 className="mt-0.5 size-4 shrink-0" /><div><p className="font-medium">Connected and verified</p><p>{connection.verifiedName || "WhatsApp Business"}{connection.displayPhoneNumber ? ` · ${connection.displayPhoneNumber}` : ""}{connection.wabaIdSuffix ? ` · WABA …${connection.wabaIdSuffix}` : ""}</p></div></div>
                 <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={loadConnection}><RefreshCw className="size-4" />Check connection</Button><Button type="button" variant="ghost" onClick={() => setShowReconnect((value) => !value)}>Replace credentials</Button></div>
               </div>
-            ) : connection ? <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><div><p className="font-medium">{connection.health === "unreachable" ? "Meta check temporarily unavailable" : "WhatsApp connection needs attention"}</p><p>{connection.error || "Connect WhatsApp credentials."}</p></div></div> : null}
+            ) : connection?.health === "not_configured" ? <div className="rounded-md border bg-muted/30 p-3 text-sm"><p className="font-medium">WhatsApp is not connected yet</p><p className="text-muted-foreground">Your workspace, customers and bookings remain available. Set up messaging when you are ready.</p></div> : connection ? <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><div><p className="font-medium">{connection.health === "unreachable" ? "Meta check temporarily unavailable" : "WhatsApp connection needs attention"}</p><p>{connection.error || "Check your WhatsApp connection."}</p></div></div> : null}
+            {connection?.health !== "healthy" && <Button type="button" variant="outline" disabled={isChecking} aria-expanded={showReconnect} onClick={() => setShowReconnect((value) => !value)}>{showReconnect ? "Hide advanced setup" : "Advanced manual setup"}</Button>}
             {showReconnect && <form className="space-y-4 border-t pt-4" onSubmit={handleReconnect}>
               <Field label="Phone Number ID"><Input name="phoneNumberId" required autoComplete="off" /></Field>
               <Field label="WhatsApp Business Account ID (WABA ID)"><Input name="wabaId" required autoComplete="off" /></Field>

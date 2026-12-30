@@ -2,6 +2,7 @@
 "use client";
 
 import Link from "next/link";
+import { WhatsAppSetupNotice } from "@/components/dashboard/whatsapp-setup-notice";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
@@ -171,6 +172,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 and reports.
               </div>
             )}
+            {pathname === "/dashboard" && <WhatsAppSetupNotice />}
             {children}
           </div>
         </section>

@@ -41,6 +41,7 @@ import type { ConversationStatus, Message } from "@/lib/messages";
 import { messageDisplayText } from "@/lib/messages";
 import { listSavedReplies } from "@/lib/saved-replies";
 import { cn } from "@/lib/utils";
+import { useWorkspaceStatus } from "@/hooks/use-workspace-status";
 
 const HISTORY_TRIGGER_PX = 96;
 const NEAR_BOTTOM_PX = 120;
@@ -64,6 +65,8 @@ export function MessageThread({
     refetch,
   } = useConversationThread(customerId);
   const sendMessage = useSendTextMessage();
+  const workspace = useWorkspaceStatus();
+  const messagingUnavailable = workspace.data?.whatsappConnected !== true;
   const sendTemplate = useSendTemplateMessage();
   const { mutate: markConversationRead } = useMarkConversationRead();
   const { data: templateData } = useTemplateList();
@@ -202,6 +205,7 @@ export function MessageThread({
     event.preventDefault();
     if (!customerId) return;
     setSendError("");
+    if (messagingUnavailable) { setSendError("Connect WhatsApp in Settings before sending messages."); return; }
 
     try {
       if (effectiveMode === "template") {
@@ -447,6 +451,7 @@ export function MessageThread({
         onSubmit={handleSend}
         className="shrink-0 space-y-2 border-t bg-white p-3 sm:p-4"
       >
+        {workspace.data?.whatsappConnected === false && <p className="text-xs text-muted-foreground">WhatsApp is not connected. Messages can be sent after your workspace owner connects it in Settings.</p>}
         {(isOptedOut || sendError) && (
           <div
             role="alert"
@@ -538,6 +543,7 @@ export function MessageThread({
             disabled={
               sendMessage.isPending ||
               sendTemplate.isPending ||
+              messagingUnavailable ||
               isOptedOut ||
               (effectiveMode === "text" ? !draft.trim() : !templateId)
             }

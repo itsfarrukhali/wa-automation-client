@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ChoiceMenu } from "@/components/ui/choice-menu";
 import { useLaunchCampaign } from "@/hooks/use-campaigns";
+import { useWorkspaceStatus } from "@/hooks/use-workspace-status";
 import { ApiError } from "@/lib/api";
 import type { Campaign, LaunchDryRunResult } from "@/lib/campaigns";
 
@@ -25,6 +26,8 @@ export function LaunchCampaignDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const launchCampaign = useLaunchCampaign();
+  const workspace = useWorkspaceStatus();
+  const messagingUnavailable = workspace.data?.whatsappConnected !== true;
   const [dryRunResult, setDryRunResult] = useState<LaunchDryRunResult | null>(
     null,
   );
@@ -33,6 +36,7 @@ export function LaunchCampaignDialog({
 
   async function runDryRun() {
     if (!campaign) return;
+    if (messagingUnavailable) { setError("Connect WhatsApp in Settings before launching campaigns."); return; }
     setError("");
     try {
       const result = await launchCampaign.mutateAsync({
@@ -49,6 +53,7 @@ export function LaunchCampaignDialog({
 
   async function confirmLaunch() {
     if (!campaign) return;
+    if (messagingUnavailable) { setError("Connect WhatsApp in Settings before launching campaigns."); return; }
     setError("");
     try {
       await launchCampaign.mutateAsync({
@@ -85,6 +90,7 @@ export function LaunchCampaignDialog({
         <DialogHeader>
           <DialogTitle>Launch &quot;{campaign?.name}&quot;</DialogTitle>
         </DialogHeader>
+        {workspace.data?.whatsappConnected === false && <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">Your campaign can stay as a draft. Connect WhatsApp from Settings before launching it.</p>}
 
         <div className="space-y-2">
           <p className="text-sm font-medium">What should customers receive?</p>
@@ -106,7 +112,7 @@ export function LaunchCampaignDialog({
             <Button
               className="w-full"
               onClick={runDryRun}
-              disabled={launchCampaign.isPending}
+              disabled={launchCampaign.isPending || messagingUnavailable}
             >
               {launchCampaign.isPending ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -166,7 +172,7 @@ export function LaunchCampaignDialog({
           {dryRunResult && (
             <Button
               onClick={confirmLaunch}
-              disabled={launchCampaign.isPending || dryRunResult.sendable === 0}
+              disabled={launchCampaign.isPending || messagingUnavailable || dryRunResult.sendable === 0}
             >
               {launchCampaign.isPending
                 ? "Sending..."

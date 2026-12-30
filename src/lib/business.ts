@@ -6,6 +6,7 @@ export type OnboardingStep = {
   label: string;
   completed: boolean;
   current: boolean;
+  optional?: boolean;
 };
 
 export type OnboardingStatus = {
@@ -15,6 +16,8 @@ export type OnboardingStatus = {
   businessId: string;
   businessName: string;
   businessType: string;
+  whatsappConnected?: boolean;
+  whatsappDeferred?: boolean;
 };
 
 export type DashboardStats = {
@@ -50,6 +53,13 @@ export async function getOnboardingStatus(token: string) {
     "/business/onboarding/status",
     { token },
   );
+  return res.data;
+}
+
+export async function finishWorkspaceSetup(token: string) {
+  const res = await apiRequest<ApiEnvelope<{ business: unknown }>>("/business/onboarding/finish", {
+    method: "POST", token, body: JSON.stringify({ deferWhatsApp: true }),
+  });
   return res.data;
 }
 
