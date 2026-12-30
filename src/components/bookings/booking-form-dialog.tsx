@@ -32,10 +32,12 @@ export function BookingFormDialog({
   open,
   onOpenChange,
   defaultDate,
+  defaultCustomer,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultDate?: Date;
+  defaultCustomer?: { id: string; label: string };
 }) {
   const createBooking = useCreateBooking();
   const { data: profile } = useBusinessProfile();
@@ -44,7 +46,7 @@ export function BookingFormDialog({
   const [customer, setCustomer] = useState<{
     id: string;
     label: string;
-  } | null>(null);
+  } | null>(defaultCustomer ?? null);
   const [serviceId, setServiceId] = useState("");
   const [serviceMeta, setServiceMeta] = useState({ duration: 30, price: 0 });
   const [staffId, setStaffId] = useState("");
@@ -57,7 +59,7 @@ export function BookingFormDialog({
   const [formError, setFormError] = useState("");
 
   function reset() {
-    setCustomer(null);
+    setCustomer(defaultCustomer ?? null);
     setServiceId("");
     setStaffId("");
     setDate(defaultDate);

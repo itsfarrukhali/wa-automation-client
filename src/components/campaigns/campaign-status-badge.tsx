@@ -18,5 +18,5 @@ const VARIANT_MAP: Record<
 };
 
 export function CampaignStatusBadge({ status }: { status: CampaignStatus }) {
-  return <Badge variant={VARIANT_MAP[status]}>{status}</Badge>;
+  return <Badge variant={VARIANT_MAP[status]}>{status === "scheduled" ? "Planned · manual launch" : status}</Badge>;
 }

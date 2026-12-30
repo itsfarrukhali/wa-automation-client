@@ -2,6 +2,8 @@
 import { apiRequest } from "@/lib/api";
 
 export type MessageDirection = "in" | "out";
+export type ConversationStatus = "open" | "pending" | "resolved";
+export type ConversationState = { status: ConversationStatus; assignedTo: { _id: string; name: string; role: string } | null };
 export type MessageStatus =
   | "pending"
   | "sent"
@@ -40,6 +42,8 @@ export type Message = {
     | "location"
     | "contact";
   content?: string;
+  campaignId?: string;
+  template?: { name?: string; language?: string; contentVerified?: boolean };
   status: MessageStatus;
   type: MessageType;
   waCustomerPhone?: string;
@@ -58,6 +62,14 @@ export type Message = {
   createdAt: string;
 };
 
+export function messageDisplayText(message: Message): string {
+  // Older campaign logs incorrectly recorded the draft as template content.
+  if (message.contentType === "template" && (message.campaignId || message.type.startsWith("campaign_")) && !message.template?.contentVerified) {
+    return `WhatsApp template: ${message.template?.name || "approved template"}${message.template?.language ? ` (${message.template.language})` : ""}`;
+  }
+  return message.content ?? `[${message.contentType}]`;
+}
+
 export type ConversationThread = {
   customerId: string;
   customer: {
@@ -71,11 +83,13 @@ export type ConversationThread = {
     whatsappOptInSource?: string;
   };
   customerServiceWindowOpen: boolean;
+  conversation: ConversationState;
   messages: Message[];
   nextBefore: string | null;
 };
 
 export type Conversation = {
+  conversation: ConversationState;
   customer: {
     _id: string;
     name: string;
@@ -96,7 +110,11 @@ export async function getInbox(
   params: {
     limit?: number;
     status?: "all" | "unread" | "needs_human";
+    conversationStatus?: "all" | ConversationStatus;
+    assignment?: "all" | "mine" | "unassigned";
     search?: string;
+    labelId?: string;
+    segmentId?: string;
   },
   token: string,
 ) {
@@ -108,6 +126,16 @@ export async function getInbox(
     ApiEnvelope<{ conversations: Conversation[]; total: number }>
   >(`/messages/inbox?${query.toString()}`, { token });
   return res.data;
+}
+
+export async function getConversationAssignees(token: string) {
+  const res = await apiRequest<ApiEnvelope<{ assignees: NonNullable<ConversationState["assignedTo"]>[] }>>("/messages/conversations/assignees", { token });
+  return res.data.assignees;
+}
+
+export async function updateConversation(customerId: string, data: { status?: ConversationStatus; assignedTo?: string | null }, token: string) {
+  const res = await apiRequest<ApiEnvelope<{ conversation: ConversationState }>>(`/messages/conversations/${customerId}`, { method: "PATCH", token, body: JSON.stringify(data) });
+  return res.data.conversation;
 }
 
 export async function getConversationThread(

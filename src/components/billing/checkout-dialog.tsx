@@ -104,7 +104,11 @@ export function CheckoutDialog({
           <DialogTitle>Upgrade to {plan?.name}</DialogTitle>
         </DialogHeader>
 
-        {success ? (
+        {process.env.NODE_ENV === "production" ? (
+          <p className="text-sm text-muted-foreground">
+            Self-service checkout is unavailable. Contact Zario support to arrange a plan upgrade.
+          </p>
+        ) : success ? (
           <div className="flex flex-col items-center gap-2 py-4 text-center">
             <CheckCircle2 className="size-10 text-emerald-600" />
             <p className="text-sm text-muted-foreground">
@@ -184,9 +188,9 @@ export function CheckoutDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleClose(false)}>
-            {success ? "Close" : "Cancel"}
+            {success || process.env.NODE_ENV === "production" ? "Close" : "Cancel"}
           </Button>
-          {!success && !intent && (
+          {process.env.NODE_ENV !== "production" && !success && !intent && (
             <Button
               onClick={handleStartCheckout}
               disabled={createIntent.isPending}
@@ -198,7 +202,7 @@ export function CheckoutDialog({
               )}
             </Button>
           )}
-          {!success && intent && (
+          {process.env.NODE_ENV !== "production" && !success && intent && (
             <Button
               onClick={handleConfirmPayment}
               disabled={confirmPayment.isPending}

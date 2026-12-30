@@ -9,6 +9,14 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useInbox, useMessageRealtimeStatus } from "@/hooks/use-messages";
 import { cn } from "@/lib/utils";
+import type { ConversationStatus } from "@/lib/messages";
+import { messageDisplayText } from "@/lib/messages";
+import { AudienceFilter } from "@/components/customers/customer-labels";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { ChoiceMenu } from "@/components/ui/choice-menu";
+import { Button } from "@/components/ui/button";
+import { SlidersHorizontal, X } from "lucide-react";
+import { useAudience } from "@/hooks/use-audience";
 
 export function ConversationList({
   selectedCustomerId,
@@ -19,9 +27,19 @@ export function ConversationList({
 }) {
   const [status, setStatus] = useStatusFilter();
   const [search, setSearch] = useSearchFilter();
+  const [conversationStatus, setConversationStatus] = useState<"all" | ConversationStatus>("all");
+  const [assignment, setAssignment] = useState<"all" | "mine" | "unassigned">("all");
+  const [audience, setAudience] = useState("");
+  const audienceData = useAudience();
+  const activeCount = Number(Boolean(audience)) + Number(conversationStatus !== "all") + Number(assignment !== "all");
+  const audienceName = audience.startsWith("label:") ? audienceData.data?.labels.find((label) => label._id === audience.slice(6))?.name : audienceData.data?.segments.find((segment) => segment._id === audience.slice(8))?.name;
   const realtimeStatus = useMessageRealtimeStatus();
   const { data, error, isLoading } = useInbox({
     status,
+    conversationStatus,
+    assignment,
+    labelId: audience.startsWith("label:") ? audience.slice(6) : undefined,
+    segmentId: audience.startsWith("segment:") ? audience.slice(8) : undefined,
     search: search || undefined,
   });
 
@@ -76,6 +94,8 @@ export function ConversationList({
             </TabsTrigger>
           </TabsList>
         </Tabs>
+        <div className="flex items-center justify-between"><Popover><PopoverTrigger asChild><Button variant="outline" size="sm" className="gap-2"><SlidersHorizontal className="size-3.5" />Filters{activeCount > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{activeCount}</span>}</Button></PopoverTrigger><PopoverContent align="start" className="w-72 space-y-4 bg-white text-foreground shadow-xl"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Filter conversations</h2><button type="button" disabled={!activeCount} className="text-xs text-primary disabled:opacity-40" onClick={() => { setAudience(""); setConversationStatus("all"); setAssignment("all"); }}>Reset</button></div><div className="space-y-1.5"><p className="text-xs text-muted-foreground">Audience</p><AudienceFilter value={audience} onChange={setAudience} /></div><div className="space-y-1.5"><p className="text-xs text-muted-foreground">Status</p><ChoiceMenu label="Filter by conversation status" className="w-full text-xs" value={conversationStatus} onChange={(value) => setConversationStatus(value as typeof conversationStatus)} options={[{ value: "all", label: "All statuses" }, ...["open", "pending", "resolved"].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }))]} /></div><div className="space-y-1.5"><p className="text-xs text-muted-foreground">Assignment</p><ChoiceMenu label="Filter by assignment" className="w-full text-xs" value={assignment} onChange={(value) => setAssignment(value as typeof assignment)} options={[{ value: "all", label: "All assignments" }, { value: "mine", label: "Assigned to me" }, { value: "unassigned", label: "Unassigned" }]} /></div></PopoverContent></Popover><span className="text-xs text-muted-foreground">{activeCount ? `${activeCount} active` : "All conversations"}</span></div>
+        {activeCount > 0 && <div className="flex flex-wrap gap-1.5">{[{ value: audience, label: audienceName || "Audience", clear: () => setAudience("") }, { value: conversationStatus !== "all", label: conversationStatus, clear: () => setConversationStatus("all") }, { value: assignment !== "all", label: assignment === "mine" ? "Assigned to me" : "Unassigned", clear: () => setAssignment("all") }].filter((item) => item.value).map((item) => <button key={item.label} type="button" className="flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs capitalize" aria-label={`Remove ${item.label} filter`} onClick={item.clear}>{item.label}<X className="size-3" /></button>)}</div>}
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
@@ -119,9 +139,11 @@ export function ConversationList({
               </div>
               <p className="truncate text-sm text-muted-foreground">
                 {conversation.lastMessage.direction === "out" && "You: "}
-                {conversation.lastMessage.content ?? "Media message"}
+                {messageDisplayText(conversation.lastMessage)}
               </p>
               <div className="flex items-center gap-1.5">
+                <Badge variant="secondary" className="capitalize">{conversation.conversation?.status ?? "open"}</Badge>
+                {conversation.conversation?.assignedTo && <Badge variant="secondary">{conversation.conversation.assignedTo.name}</Badge>}
                 {conversation.unreadCount > 0 && (
                   <Badge variant="warning">
                     {conversation.unreadCount} new

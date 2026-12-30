@@ -8,10 +8,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Progress } from "@/components/ui/progress";
+import { CampaignDeliveryReport } from "@/components/campaigns/campaign-delivery-report";
 import { useCampaign } from "@/hooks/use-campaigns";
 import { CampaignStatusBadge } from "@/components/campaigns/campaign-status-badge";
 import { CampaignActions } from "@/components/campaigns/campaign-actions";
+import { Button } from "@/components/ui/button";
+import { useAudience } from "@/hooks/use-audience";
 
 export function CampaignDetailSheet({
   campaignId,
@@ -22,12 +24,13 @@ export function CampaignDetailSheet({
   onOpenChange: (open: boolean) => void;
   onLaunch: () => void;
 }) {
-  const { data: campaign, isLoading } = useCampaign(campaignId);
+  const { data: campaign, isLoading, isError, refetch } = useCampaign(campaignId);
+  const audience = useAudience();
 
   return (
     <Sheet open={Boolean(campaignId)} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-        {isLoading || !campaign ? (
+      <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
+        {isError ? <div className="p-5"><SheetHeader><SheetTitle>Campaign unavailable</SheetTitle></SheetHeader><p className="mt-3 text-sm text-muted-foreground">Could not load campaign details.</p><Button variant="outline" className="mt-3" onClick={() => void refetch()}>Try again</Button></div> : isLoading || !campaign ? (
           <div className="grid h-full place-items-center">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
           </div>
@@ -46,42 +49,22 @@ export function CampaignDetailSheet({
               </div>
 
               <CampaignActions campaign={campaign} onLaunch={onLaunch} />
-
-              {campaign.metrics.totalTargeted > 0 && (
-                <div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span>Progress</span>
-                    <span className="text-muted-foreground">
-                      {campaign.metrics.sent} / {campaign.metrics.totalTargeted}
-                    </span>
-                  </div>
-                  <Progress
-                    className="mt-1.5"
-                    value={
-                      (campaign.metrics.sent / campaign.metrics.totalTargeted) *
-                      100
-                    }
-                  />
-                </div>
+              {campaign.status === "scheduled" && campaign.scheduledAt && (
+                <p className="text-sm text-muted-foreground">
+                  Planned for {new Date(campaign.scheduledAt).toLocaleString()}. Sending requires a manual launch.
+                </p>
               )}
+              <div className="space-y-1 rounded-md border p-3 text-sm"><p className="font-medium">Target audience</p><p className="text-muted-foreground">Label: {campaign.target.labelId ? audience.data?.labels.find((item) => item._id === campaign.target.labelId)?.name || "Unavailable label" : "Any"}</p><p className="text-muted-foreground">Segment: {campaign.target.segmentId ? audience.data?.segments.find((item) => item._id === campaign.target.segmentId)?.name || "Unavailable segment" : "Any"}</p><p className="text-xs text-muted-foreground">Active opted-in customers only. Audience is refreshed at launch.</p></div>
 
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <StatBox
-                  label="Delivered"
-                  value={`${Math.round(campaign.metrics.deliveryRate)}%`}
-                />
-                <StatBox
-                  label="Read"
-                  value={`${Math.round(campaign.metrics.readRate)}%`}
-                />
-                <StatBox label="Failed" value={campaign.metrics.failed} />
-              </div>
+              <CampaignDeliveryReport key={campaign._id} campaignId={campaign._id} />
 
               <div className="rounded-md border p-3 text-sm">
-                <div className="font-medium">Message</div>
+                <div className="font-medium">Custom text</div>
                 <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
                   {campaign.message}
                 </p>
+                <p className="mt-3 text-xs text-muted-foreground">Approved template: {campaign.whatsappTemplate?.templateName} ({campaign.whatsappTemplate?.language}). Custom text and approved templates are separate send modes.</p>
+                {campaign.execution?.sendMode && <p className="mt-2 text-xs font-medium">Launched using: {campaign.execution.sendMode === "text" ? "Custom text" : "Approved template"}</p>}
               </div>
 
               {campaign.failureReason && (
@@ -94,14 +77,5 @@ export function CampaignDetailSheet({
         )}
       </SheetContent>
     </Sheet>
-  );
-}
-
-function StatBox({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-md border p-2.5">
-      <div className="text-lg font-semibold">{value}</div>
-      <div className="text-xs text-muted-foreground">{label}</div>
-    </div>
   );
 }

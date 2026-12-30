@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -55,7 +55,11 @@ const OPT_IN_SOURCE_OPTIONS: Array<{
   { value: "imported_record", label: "Imported consent record" },
 ];
 
-export function CustomerFormDialog({
+export function CustomerFormDialog(props: Parameters<typeof CustomerForm>[0]) {
+  return props.open ? <CustomerForm key={props.customer?._id ?? "new"} {...props} /> : null;
+}
+
+function CustomerForm({
   open,
   onOpenChange,
   customer,
@@ -71,19 +75,9 @@ export function CustomerFormDialog({
   const updateCustomer = useUpdateCustomer();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
-  const [selectedTags, setSelectedTags] = useState<CustomerTag[]>([]);
-  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<CustomerTag[]>(customer?.tags ?? []);
+  const [whatsappOptIn, setWhatsappOptIn] = useState(customer?.whatsappOptIn ?? false);
   const submitIntent = useRef<"save" | "message">("save");
-
-  useEffect(() => {
-    if (open) {
-      setErrors({});
-      setFormError("");
-      setSelectedTags(customer?.tags ?? []);
-      setWhatsappOptIn(customer?.whatsappOptIn ?? false);
-      submitIntent.current = "save";
-    }
-  }, [open, customer]);
 
   function toggleTag(tag: CustomerTag) {
     setSelectedTags((prev) =>

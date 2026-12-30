@@ -16,6 +16,8 @@ import { StatusActions } from "@/components/bookings/status-actions";
 import { RescheduleDialog } from "@/components/bookings/reschedule-dialog";
 import { PaymentDialog } from "@/components/bookings/payment-dialog";
 import type { Booking } from "@/lib/bookings";
+import { RefundDialog } from "@/components/bookings/refund-dialog";
+import { useAuth } from "@/components/auth-provider";
 
 export function BookingDetailSheet({
   bookingId,
@@ -25,6 +27,8 @@ export function BookingDetailSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const { data: booking, isLoading } = useBooking(bookingId);
+  const { user } = useAuth();
+  const [refundTarget, setRefundTarget] = useState<Booking | null>(null);
   const deleteBooking = useDeleteBooking();
   const [rescheduleTarget, setRescheduleTarget] = useState<Booking | null>(
     null,
@@ -38,6 +42,7 @@ export function BookingDetailSheet({
   const canAddPayment =
     booking &&
     !["cancelled", "rescheduled"].includes(booking.status) &&
+    !["refunded", "waived"].includes(booking.paymentStatus) &&
     booking.amountDue > 0;
 
   return (
@@ -115,6 +120,9 @@ export function BookingDetailSheet({
                   </div>
                 )}
 
+                {(booking.amountRefunded ?? 0) > 0 && <div className="rounded-md border p-3 text-sm"><p>Refunded: Rs {(booking.amountRefunded ?? 0).toLocaleString()}</p><p className="mt-1 font-medium">Net received: Rs {(booking.netReceived ?? 0).toLocaleString()}</p></div>}
+                {booking.refunds && booking.refunds.length > 0 && <section className="space-y-2"><h3 className="text-sm font-medium">Refund history</h3>{booking.refunds.map((refund) => <div key={refund._id} className="rounded-md border p-2.5 text-xs"><p className="font-medium">Rs {refund.amount.toLocaleString()} · {refund.method.replaceAll("_", " ")}</p><p className="mt-1 break-words">{refund.reason}</p><p className="mt-1 text-muted-foreground">{new Date(refund.refundedAt).toLocaleString()}</p></div>)}</section>}
+
                 <div>
                   <div className="text-sm font-medium">Update status</div>
                   <div className="mt-2">
@@ -123,6 +131,7 @@ export function BookingDetailSheet({
                 </div>
 
                 <div className="flex flex-wrap gap-2 border-t pt-4">
+                  {user?.role === "owner" && booking.status !== "rescheduled" && booking.paymentStatus !== "waived" && (booking.netReceived ?? booking.amountPaid) > 0 && <Button size="sm" variant="outline" onClick={() => setRefundTarget(booking)}>Record issued refund</Button>}
                   {canAddPayment && (
                     <Button
                       size="sm"
@@ -175,6 +184,7 @@ export function BookingDetailSheet({
         booking={paymentTarget}
         onOpenChange={(open) => !open && setPaymentTarget(null)}
       />
+      <RefundDialog booking={refundTarget} onOpenChange={(open) => !open && setRefundTarget(null)} />
     </>
   );
 }

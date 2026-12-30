@@ -51,6 +51,8 @@ export type CampaignFilters = {
 };
 
 export type CampaignTarget = {
+  labelId?: string | null;
+  segmentId?: string | null;
   tags?: TargetTag[];
   specificCustomers?: string[];
   excludeCustomers?: string[];
@@ -59,6 +61,13 @@ export type CampaignTarget = {
 };
 
 export type CampaignMetrics = {
+  recipientsReached: number;
+  replyMessages: number;
+  convertedCustomers: number;
+  completedBookings: number;
+  attempted?: number;
+  pending?: number;
+  failureRate?: number;
   totalTargeted: number;
   eligibleRecipients: number;
   sent: number;
@@ -74,11 +83,23 @@ export type CampaignMetrics = {
   readRate: number;
   responseRate: number;
   conversionRate: number;
-  cost: number;
-  roi: number;
+  cost: number | null;
+  roi: number | null;
 };
 
+export type CampaignFinance = {
+  currency: string; bookedValue: number; grossReceived: number; refunds: number; revenue: number;
+  outstanding: number; excludedReceipts: number; cost: number | null; recordedCost: number | null;
+  recordedCurrency: string | null; costStatus: "missing" | "recorded" | "currency_mismatch" | "partial_period";
+  costNotes: string; costUpdatedAt: string | null; netAfterCampaignCost: number | null; roi: number | null;
+};
+export function campaignMoney(value: number, currency: string) {
+  try { return new Intl.NumberFormat("en", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); }
+  catch { return `${currency} ${value.toLocaleString()}`; }
+}
+
 export type Campaign = {
+  finance?: CampaignFinance;
   _id: string;
   name: string;
   description?: string;
@@ -93,7 +114,7 @@ export type Campaign = {
   status: CampaignStatus;
   scheduledAt?: string | null;
   metrics: CampaignMetrics;
-  execution?: { startedAt?: string; completedAt?: string };
+  execution?: { startedAt?: string; completedAt?: string; sendMode?: "text" | "template" };
   tags?: string[];
   createdBy?: { _id: string; name: string; email: string };
   failureReason?: string;
@@ -128,11 +149,11 @@ export async function listCampaigns(params: CampaignListParams, token: string) {
 }
 
 export async function getCampaign(campaignId: string, token: string) {
-  const res = await apiRequest<ApiEnvelope<{ campaign: Campaign }>>(
+  const res = await apiRequest<ApiEnvelope<Campaign>>(
     `/campaigns/${campaignId}`,
     { token },
   );
-  return res.data.campaign;
+  return res.data;
 }
 
 export type CampaignFormInput = {
@@ -145,7 +166,7 @@ export type CampaignFormInput = {
     language?: string;
     category?: string;
   };
-  scheduledAt?: string;
+  scheduledAt?: string | null;
   tags?: string[];
   target: CampaignTarget;
 };
@@ -203,6 +224,7 @@ export async function previewCampaignRecipients(
 }
 
 export type LaunchDryRunResult = {
+  audienceHash: string;
   dryRun: true;
   totalEligible: number;
   sendable: number;
@@ -233,6 +255,7 @@ export type LaunchResult = {
 export async function launchCampaign(
   campaignId: string,
   body: {
+    audienceHash?: string;
     dryRun?: boolean;
     allowPartial?: boolean;
     sendMode?: "text" | "template";
@@ -296,21 +319,73 @@ export async function cloneCampaign(
 }
 
 export type CampaignAnalytics = {
+  currency: string;
+  unavailableCostCampaigns: number;
+  partialPeriodCostCampaigns: number;
   days: number;
+  attributionDays: number;
   totals: {
     campaigns: number;
     targeted: number;
+    attempted: number;
+    pending: number;
     sent: number;
     delivered: number;
     read: number;
     failed: number;
     revenue: number;
-    cost: number;
+    cost: number | null;
+    knownCost: number;
+    netAfterCampaignCost: number | null;
+    bookedValue: number;
+    grossReceived: number;
+    refunds: number;
+    outstanding: number;
+    excludedReceipts: number;
+    recipientsReached: number;
+    responded: number;
+    replyMessages: number;
+    appointmentsBooked: number;
+    convertedCustomers: number;
+    completedBookings: number;
   };
-  rates: { deliveryRate: number; readRate: number; failureRate: number };
+  rates: { deliveryRate: number; readRate: number; failureRate: number; responseRate: number; conversionRate: number; roi: number | null };
   byStatus: Record<string, number>;
   bestPerforming: Campaign | null;
 };
+
+export type CampaignReportStatus = "all" | "pending" | "sent" | "delivered" | "read" | "failed";
+export type CampaignReport = {
+  finance: CampaignFinance;
+  attributionDays: number;
+  metrics: CampaignMetrics;
+  messages: Array<{
+    _id: string; customerId: string | null; customerName: string; phone: string;
+    status: string; sentAt?: string; deliveredAt?: string; readAt?: string; failedAt?: string;
+    createdAt: string; errorCode?: string; failureReason?: string;
+  }>;
+  pagination: Pagination;
+};
+
+export type CampaignOutcomeKind = "replies" | "bookings";
+type CampaignOutcomeBase = { _id: string; customerId: string | null; customerName: string; sourceMessageId: string; campaignSentAt: string };
+export type CampaignReply = CampaignOutcomeBase & { content: string; contentType: string; sentAt: string; attributionMethod: "direct_reply" | "last_touch" };
+export type CampaignBooking = CampaignOutcomeBase & { scheduledAt: string; status: import("@/lib/bookings").BookingStatus; converted: boolean; serviceName: string; bookedAt: string; totalAmount: number; grossReceived: number; refunded: number; netReceived: number; revenue: number; paymentStatus: string };
+export type CampaignOutcomes = { items: (CampaignReply | CampaignBooking)[]; pagination: Pagination };
+
+export async function getCampaignOutcomes(campaignId: string, params: { kind: CampaignOutcomeKind; page: number }, token: string) {
+  const query = new URLSearchParams({ kind: params.kind, page: String(params.page), limit: "10" });
+  return (await apiRequest<ApiEnvelope<CampaignOutcomes>>(`/campaigns/${campaignId}/outcomes?${query}`, { token })).data;
+}
+
+export async function getCampaignReport(campaignId: string, params: { page: number; status: CampaignReportStatus }, token: string) {
+  const query = new URLSearchParams({ page: String(params.page), status: params.status, limit: "10" });
+  return (await apiRequest<ApiEnvelope<CampaignReport>>(`/campaigns/${campaignId}/report?${query}`, { token })).data;
+}
+
+export async function recordCampaignCost(campaignId: string, body: { amount: number | null; notes: string }, token: string) {
+  return (await apiRequest<ApiEnvelope<Campaign>>(`/campaigns/${campaignId}/cost`, { method: "PATCH", body: JSON.stringify(body), token })).data;
+}
 
 export async function getCampaignAnalytics(days: number, token: string) {
   const res = await apiRequest<ApiEnvelope<CampaignAnalytics>>(

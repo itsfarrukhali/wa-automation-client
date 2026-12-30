@@ -39,6 +39,9 @@ export type Booking = {
   totalAmount: number;
   amountPaid: number;
   amountDue: number;
+  amountRefunded?: number;
+  netReceived?: number;
+  refunds?: Array<{ _id: string; requestId: string; amount: number; method: PaymentMethod; reason: string; refundedAt: string }>;
   notes?: string;
   customerId?: { _id: string; name: string; phone: string };
   serviceId?: { _id: string; name: string; duration: number; price: number };
@@ -208,4 +211,8 @@ export async function deleteBooking(bookingId: string, token: string) {
     },
   );
   return res.data;
+}
+
+export async function recordRefund(bookingId: string, body: { amount: number; method: PaymentMethod; reason: string; requestId: string }, token: string) {
+  return (await apiRequest<ApiEnvelope<{ booking: Booking }>>(`/bookings/${bookingId}/refunds`, { method: "POST", body: JSON.stringify(body), token })).data.booking;
 }

@@ -19,6 +19,8 @@ import {
   Settings,
   UserCog,
   Users,
+  Zap,
+  Tags,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
@@ -41,7 +43,9 @@ const operationalNavItems = [
 const ownerNavItems = [
   { label: "Services", href: "/dashboard/services", icon: Scissors },
   { label: "Staff", href: "/dashboard/staff", icon: UserCog },
+  { label: "Audience", href: "/dashboard/audience", icon: Tags },
   { label: "Templates", href: "/dashboard/templates", icon: FileText },
+  { label: "Automations", href: "/dashboard/automations", icon: Zap },
   { label: "Campaigns", href: "/dashboard/campaigns", icon: Megaphone },
   { label: "Billing", href: "/dashboard/billing", icon: CreditCard },
   { label: "Reports", href: "/dashboard/reports", icon: BarChart3 },

@@ -9,6 +9,8 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth-provider";
 import {
   AlertCircle,
   ArrowLeft,
@@ -17,18 +19,27 @@ import {
   Loader2,
   MessageCircleMore,
   MessageSquare,
+  PanelRight,
   Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SavedRepliesDialog } from "@/components/messages/saved-replies-dialog";
+import { ConversationNotes } from "@/components/messages/conversation-notes";
+import { ConversationMacros } from "@/components/messages/conversation-macros";
+import { ChoiceMenu } from "@/components/ui/choice-menu";
 import {
   useConversationThread,
   useMarkConversationRead,
   useSendTemplateMessage,
   useSendTextMessage,
+  useConversationAssignees,
+  useUpdateConversation,
 } from "@/hooks/use-messages";
 import { useTemplateList } from "@/hooks/use-templates";
 import { ApiError } from "@/lib/api";
-import type { Message } from "@/lib/messages";
+import type { ConversationStatus, Message } from "@/lib/messages";
+import { messageDisplayText } from "@/lib/messages";
+import { listSavedReplies } from "@/lib/saved-replies";
 import { cn } from "@/lib/utils";
 
 const HISTORY_TRIGGER_PX = 96;
@@ -37,9 +48,11 @@ const NEAR_BOTTOM_PX = 120;
 export function MessageThread({
   customerId,
   onBack,
+  onShowCustomer,
 }: {
   customerId: string | null;
   onBack?: () => void;
+  onShowCustomer?: () => void;
 }) {
   const {
     data,
@@ -55,6 +68,15 @@ export function MessageThread({
   const { mutate: markConversationRead } = useMarkConversationRead();
   const { data: templateData } = useTemplateList();
   const [draft, setDraft] = useState("");
+  const { token } = useAuth();
+  const { user } = useAuth();
+  const assignees = useConversationAssignees();
+  const updateConversation = useUpdateConversation();
+  const shortcutQuery = useQuery({
+    queryKey: ["saved-replies"],
+    queryFn: () => listSavedReplies(token as string),
+    enabled: Boolean(token) && /^\/[a-z0-9_-]*$/i.test(draft),
+  });
   const [mode, setMode] = useState<"text" | "template">("text");
   const [templateId, setTemplateId] = useState("");
   const [sendError, setSendError] = useState("");
@@ -93,6 +115,13 @@ export function MessageThread({
     (template) => template.status === "APPROVED",
   );
   const newestMessage = messages.at(-1);
+  const shortcutMatches = /^\/[a-z0-9_-]*$/i.test(draft)
+    ? (shortcutQuery.data ?? []).filter((reply) => reply.shortcut.startsWith(draft.slice(1).toLowerCase())).slice(0, 6)
+    : [];
+  const insertSavedReply = (text: string) => {
+    setMode("text");
+    setDraft(text.replace(/\{\{customer\.name\}\}/g, populatedCustomer?.name || ""));
+  };
 
   useEffect(() => {
     if (customerId) markConversationRead(customerId);
@@ -212,6 +241,10 @@ export function MessageThread({
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
+      if (shortcutMatches.length) {
+        insertSavedReply(shortcutMatches[0].text);
+        return;
+      }
       event.currentTarget.form?.requestSubmit();
     }
   }
@@ -266,7 +299,22 @@ export function MessageThread({
         >
           {isOptedOut ? "Opted out" : "Can receive messages"}
         </span>
+        <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Customer details" title="Customer details & bookings" onClick={onShowCustomer}>
+          <PanelRight className="size-5" />
+        </Button>
+        <ConversationNotes customerId={customerId} />
+        <ConversationMacros customerId={customerId} />
       </header>
+
+      <div className="flex flex-wrap items-center gap-3 border-b px-3 py-2 text-xs sm:px-4">
+        <label className="flex items-center gap-2">Status
+          <ChoiceMenu label="Conversation status" value={data?.pages[0]?.conversation?.status ?? "open"} disabled={!data || updateConversation.isPending} onChange={(value) => updateConversation.mutate({ customerId, status: value as ConversationStatus })} options={[{ value: "open", label: "Open" }, { value: "pending", label: "Pending" }, { value: "resolved", label: "Resolved" }]} />
+        </label>
+        {user?.role !== "staff" ? <label className="flex items-center gap-2">Assigned to
+          <ChoiceMenu label="Assign conversation" className="max-w-48" value={data?.pages[0]?.conversation?.assignedTo?._id ?? ""} disabled={!data || assignees.isLoading || assignees.isError || updateConversation.isPending} onChange={(value) => updateConversation.mutate({ customerId, assignedTo: value || null })} options={[{ value: "", label: "Unassigned" }, ...(data?.pages[0]?.conversation?.assignedTo && !assignees.data?.some((item) => item._id === data.pages[0].conversation.assignedTo?._id) ? [{ value: data.pages[0].conversation.assignedTo._id, label: `${data.pages[0].conversation.assignedTo.name} (inactive)`, disabled: true }] : []), ...(assignees.data?.map((item) => ({ value: item._id, label: `${item.name}${item.role === "owner" ? " (owner)" : ""}` })) ?? [])]} />
+        </label> : <span>Assigned to: {data?.pages[0]?.conversation?.assignedTo?.name ?? "Unassigned"}</span>}
+        {(updateConversation.isError || assignees.isError) && <span role="alert" className="text-destructive">{updateConversation.error?.message || "Could not load team members."}</span>}
+      </div>
 
       <div
         ref={scrollRef}
@@ -352,7 +400,7 @@ export function MessageThread({
                       )}
                     >
                       <p className="whitespace-pre-wrap">
-                        {message.content ?? `[${message.contentType}]`}
+                        {messageDisplayText(message)}
                       </p>
                       <div
                         className={cn(
@@ -443,25 +491,17 @@ export function MessageThread({
             <FileText className="size-4" />
             Template
           </Button>
+          <SavedRepliesDialog disabled={isOptedOut || !customerServiceWindowOpen} onSelect={insertSavedReply} />
         </div>
+
+        {effectiveMode === "text" && shortcutMatches.length > 0 && <div className="max-h-36 overflow-auto rounded-md border bg-white shadow-sm" aria-label="Matching saved replies">
+          {shortcutMatches.map((reply) => <button key={reply._id} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => insertSavedReply(reply.text)}><span className="font-medium">/{reply.shortcut}</span><span className="ml-2 text-muted-foreground">{reply.text.slice(0, 80)}</span></button>)}
+        </div>}
 
         <div className="flex items-end gap-2">
           {effectiveMode === "template" ? (
             <div className="min-w-0 flex-1">
-              <select
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm"
-                value={templateId}
-                onChange={(event) => setTemplateId(event.target.value)}
-                disabled={sendTemplate.isPending || isOptedOut}
-                aria-label="Approved WhatsApp template"
-              >
-                <option value="">Select an approved template</option>
-                {approvedTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name} ({template.language})
-                  </option>
-                ))}
-              </select>
+              <ChoiceMenu label="Approved WhatsApp template" className="h-10 w-full" value={templateId} onChange={setTemplateId} disabled={sendTemplate.isPending || isOptedOut} options={[{ value: "", label: "Select an approved template" }, ...approvedTemplates.map((template) => ({ value: template.id, label: `${template.name} (${template.language})` }))]} />
               {approvedTemplates.length === 0 && (
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   No approved templates are available. Sync one from Meta on

@@ -1,7 +1,7 @@
 // src/components/campaigns/campaign-form-dialog.tsx
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -17,6 +17,7 @@ import { PreviewRecipientsPanel } from "@/components/campaigns/preview-recipient
 import { useCreateCampaign, useUpdateCampaign } from "@/hooks/use-campaigns";
 import { useTemplateList } from "@/hooks/use-templates";
 import { ApiError } from "@/lib/api";
+import { ChoiceMenu } from "@/components/ui/choice-menu";
 import {
   CAMPAIGN_TYPES,
   type Campaign,
@@ -26,7 +27,18 @@ import {
 const TEMPLATE_VARIABLE_HINT =
   "Use {{name}}, {{business}}, {{date}}, {{time}} as placeholders.";
 
-export function CampaignFormDialog({
+function localDateTime(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+type CampaignFormProps = { open: boolean; onOpenChange: (open: boolean) => void; campaign: Campaign | null };
+export function CampaignFormDialog(props: CampaignFormProps) {
+  return props.open ? <CampaignFormContent key={props.campaign?._id ?? "new"} {...props} /> : null;
+}
+function CampaignFormContent({
   open,
   onOpenChange,
   campaign,
@@ -43,22 +55,14 @@ export function CampaignFormDialog({
     (t) => t.status === "APPROVED",
   );
 
-  const [target, setTarget] = useState<CampaignTarget>({});
-  const [selectedTemplateName, setSelectedTemplateName] = useState("");
+  const [target, setTarget] = useState<CampaignTarget>(campaign?.target ?? {});
+  const [campaignType, setCampaignType] = useState<string>(campaign?.type ?? "promo");
+  const [selectedTemplateName, setSelectedTemplateName] = useState(campaign?.whatsappTemplate?.templateName ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const selectedTemplate = approvedTemplates.find(
     (template) => template.name === selectedTemplateName,
   );
-
-  useEffect(() => {
-    if (open) {
-      setTarget(campaign?.target ?? {});
-      setSelectedTemplateName(campaign?.whatsappTemplate?.templateName ?? "");
-      setErrors({});
-      setFormError("");
-    }
-  }, [open, campaign]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,7 +70,14 @@ export function CampaignFormDialog({
     setFormError("");
 
     const form = new FormData(event.currentTarget);
-    const templateName = String(form.get("templateName") ?? "");
+    const plannedTime = String(form.get("scheduledAt") ?? "");
+    const plannedDate = plannedTime ? new Date(plannedTime) : null;
+    if (plannedDate && !Number.isFinite(plannedDate.getTime())) {
+      setErrors({ scheduledAt: "Choose a valid planned launch time." });
+      return;
+    }
+    const templateName = selectedTemplateName;
+    if (!templateName) { setFormError("Select an approved WhatsApp template."); return; }
     const template = approvedTemplates.find(
       (item) => item.name === templateName,
     );
@@ -86,7 +97,7 @@ export function CampaignFormDialog({
           campaign?.whatsappTemplate?.category ??
           "MARKETING",
       },
-      scheduledAt: String(form.get("scheduledAt") ?? "") || undefined,
+      scheduledAt: plannedDate?.toISOString() ?? (isEdit ? null : undefined),
       target,
     };
 
@@ -127,18 +138,7 @@ export function CampaignFormDialog({
               />
             </Field>
             <Field label="Type" error={errors.type}>
-              <select
-                name="type"
-                defaultValue={campaign?.type ?? "promo"}
-                required
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm"
-              >
-                {CAMPAIGN_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type.replace("_", " ")}
-                  </option>
-                ))}
-              </select>
+              <input type="hidden" name="type" value={campaignType} /><ChoiceMenu label="Campaign type" className="w-full" value={campaignType} onChange={setCampaignType} options={CAMPAIGN_TYPES.map((type) => ({ value: type, label: type.replaceAll("_", " ") }))} />
             </Field>
           </div>
 
@@ -151,9 +151,9 @@ export function CampaignFormDialog({
           </Field>
 
           <Field
-            label="Message"
+            label="Custom text"
             error={errors.message}
-            hint={TEMPLATE_VARIABLE_HINT}
+            hint={`${TEMPLATE_VARIABLE_HINT} Choose Custom text at launch to send this message within the 24-hour reply window. Template mode sends the approved template instead.`}
           >
             <textarea
               name="message"
@@ -171,20 +171,7 @@ export function CampaignFormDialog({
               label="WhatsApp template"
               error={errors["whatsappTemplate.templateName"]}
             >
-              <select
-                name="templateName"
-                value={selectedTemplateName}
-                onChange={(event) => setSelectedTemplateName(event.target.value)}
-                required
-                className="flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm shadow-sm"
-              >
-                <option value="">Select...</option>
-                {approvedTemplates.map((t) => (
-                  <option key={t.id} value={t.name}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <ChoiceMenu label="Campaign WhatsApp template" className="w-full" value={selectedTemplateName} onChange={setSelectedTemplateName} options={[{ value: "", label: "Select approved template" }, ...approvedTemplates.map((template) => ({ value: template.name, label: `${template.name} (${template.language})` }))]} />
               {approvedTemplates.length === 0 && (
                 <span className="text-xs text-amber-700">
                   No approved templates yet — sync/approve one first.
@@ -199,13 +186,14 @@ export function CampaignFormDialog({
           </div>
 
           <Field
-            label="Schedule for later (optional)"
-            hint="Leave empty to save as a draft you launch manually"
+            label="Planned launch time (optional)"
+            error={errors.scheduledAt}
+            hint="Uses your browser’s local time. Open the campaign and select Launch to send it."
           >
             <Input
               name="scheduledAt"
               type="datetime-local"
-              defaultValue={campaign?.scheduledAt?.slice(0, 16)}
+              defaultValue={localDateTime(campaign?.scheduledAt)}
             />
           </Field>
 

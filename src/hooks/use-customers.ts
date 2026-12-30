@@ -7,6 +7,7 @@ import {
   deleteCustomer,
   getCustomer,
   getCustomerBookings,
+  getInboxCustomerContext,
   importCustomers,
   listCustomers,
   updateCustomer,
@@ -15,6 +16,15 @@ import {
 } from "@/lib/customers";
 
 const KEY = "customers";
+
+export function useInboxCustomerContext(customerId: string | null) {
+  const { token } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "inbox-context", customerId],
+    queryFn: () => getInboxCustomerContext(customerId as string, token as string),
+    enabled: Boolean(token && customerId),
+  });
+}
 
 export function useCustomerList(params: CustomerListParams) {
   const { token } = useAuth();
@@ -71,6 +81,7 @@ export function useUpdateCustomer() {
       queryClient.invalidateQueries({
         queryKey: [KEY, "detail", variables.id],
       });
+      queryClient.invalidateQueries({ queryKey: [KEY, "inbox-context", variables.id] });
     },
   });
 }

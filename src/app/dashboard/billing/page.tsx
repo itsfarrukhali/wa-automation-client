@@ -26,14 +26,28 @@ const STATUS_VARIANT = {
 } as const;
 
 export default function BillingPage() {
-  const { data: plans, isLoading: plansLoading } = usePlans();
-  const { data: subscription, isLoading: subLoading } = useSubscription();
+  const plansQuery = usePlans();
+  const subscriptionQuery = useSubscription();
+  const { data: plans, isLoading: plansLoading } = plansQuery;
+  const { data: subscription, isLoading: subLoading, dataUpdatedAt } = subscriptionQuery;
   const cancelSubscription = useCancelSubscription();
   const downgradeToFree = useDowngradeToFree();
   const [checkoutPlan, setCheckoutPlan] = useState<PlanCatalogEntry | null>(
     null,
   );
   const [actionError, setActionError] = useState("");
+
+  if (!plansLoading && !subLoading && (!plans || !subscription)) {
+    return (
+      <div className="space-y-3 rounded-lg border p-4 text-sm" role="alert">
+        <p>Billing details could not be loaded.</p>
+        <Button variant="outline" onClick={() => {
+          void plansQuery.refetch();
+          void subscriptionQuery.refetch();
+        }}>Try again</Button>
+      </div>
+    );
+  }
 
   if (plansLoading || subLoading || !plans || !subscription) {
     return (
@@ -48,7 +62,7 @@ export default function BillingPage() {
       ? Math.max(
           0,
           Math.ceil(
-            (new Date(subscription.trialEndsAt).getTime() - Date.now()) /
+            (new Date(subscription.trialEndsAt).getTime() - dataUpdatedAt) /
               (1000 * 60 * 60 * 24),
           ),
         )

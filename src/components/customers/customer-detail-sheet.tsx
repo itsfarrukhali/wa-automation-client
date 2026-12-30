@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCustomer, useCustomerBookings } from "@/hooks/use-customers";
 import type { Customer } from "@/lib/customers";
+import { CustomerLabels } from "@/components/customers/customer-labels";
 
 export function CustomerDetailSheet({
   customerId,
@@ -47,6 +48,7 @@ export function CustomerDetailSheet({
             </SheetHeader>
 
             <div className="mt-4 space-y-4 px-4 pb-6">
+              <CustomerLabels customerId={customer._id} labelIds={customer.labelIds} />
               <div className="flex flex-wrap gap-1.5">
                 {customer.tags.map((tag) => (
                   <Badge key={tag} variant="outline">

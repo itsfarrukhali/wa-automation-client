@@ -14,6 +14,7 @@ import { Field } from "@/components/onboarding/field";
 import { useAddPayment } from "@/hooks/use-bookings";
 import { ApiError } from "@/lib/api";
 import type { Booking, PaymentMethod } from "@/lib/bookings";
+import { ChoiceMenu } from "@/components/ui/choice-menu";
 
 const PAYMENT_METHODS: PaymentMethod[] = [
   "cash",
@@ -39,6 +40,7 @@ export function PaymentDialog({
   async function handleSubmit() {
     if (!booking) return;
     setFormError("");
+    if (!Number.isFinite(amount) || amount <= 0 || amount > booking.amountDue || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.00001) { setFormError("Enter a valid payment within the outstanding balance, with at most two decimal places."); return; }
     try {
       await addPayment.mutateAsync({
         id: booking._id,
@@ -75,23 +77,15 @@ export function PaymentDialog({
         <Field label="Amount (Rs)">
           <Input
             type="number"
-            min={1}
+            min={0.01}
+            step={0.01}
+            max={booking?.amountDue}
             value={amount}
             onChange={(e) => setAmount(Number(e.target.value))}
           />
         </Field>
         <Field label="Method">
-          <select
-            value={method}
-            onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm"
-          >
-            {PAYMENT_METHODS.map((option) => (
-              <option key={option} value={option}>
-                {option.replace("_", " ")}
-              </option>
-            ))}
-          </select>
+          <ChoiceMenu className="w-full" label="Payment method" value={method} onChange={(value) => setMethod(value as PaymentMethod)} options={PAYMENT_METHODS.map((value) => ({ value, label: value.replaceAll("_", " ") }))} />
         </Field>
         <Field label="Reference (optional)">
           <Input

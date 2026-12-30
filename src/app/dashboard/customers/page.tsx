@@ -1,7 +1,7 @@
 // src/app/dashboard/customers/page.tsx
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import {
   Loader2,
   Plus,
@@ -12,7 +12,7 @@ import {
   Trash2,
   MessageCircle,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,9 @@ import type { Customer, CustomerListParams } from "@/lib/customers";
 import { CustomerFormDialog } from "@/components/customers/customer-form-dialog";
 import { CustomerDetailSheet } from "@/components/customers/customer-detail-sheet";
 import { DeleteCustomerDialog } from "@/components/customers/delete-customer-dialog";
+import Link from "next/link";
+import { AudienceFilter } from "@/components/customers/customer-labels";
+import { useAudience, labelColors } from "@/hooks/use-audience";
 
 const STATUS_OPTIONS = ["active", "inactive", "blocked"] as const;
 const TAG_OPTIONS = [
@@ -50,11 +53,17 @@ const TAG_OPTIONS = [
 ] as const;
 
 export default function CustomersPage() {
+  return <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading customers…</p>}><CustomersWorkspace /></Suspense>;
+}
+function CustomersWorkspace() {
+  const searchParams = useSearchParams();
   const router = useRouter();
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState("");
   const [tag, setTag] = useState("");
+  const [audience, setAudience] = useState(searchParams.get("segmentId") ? `segment:${searchParams.get("segmentId")}` : "");
+  const audienceData = useAudience();
   const [page, setPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -73,10 +82,12 @@ export default function CustomersPage() {
       search: debouncedSearch || undefined,
       status: (status || undefined) as CustomerListParams["status"],
       tag: (tag || undefined) as CustomerListParams["tag"],
+      labelId: audience.startsWith("label:") ? audience.slice(6) : undefined,
+      segmentId: audience.startsWith("segment:") ? audience.slice(8) : undefined,
       sortBy: "createdAt",
       sortOrder: "desc",
     }),
-    [page, debouncedSearch, status, tag],
+    [page, debouncedSearch, status, tag, audience],
   );
 
   const { data, isLoading, isFetching } = useCustomerList(params);
@@ -110,10 +121,10 @@ export default function CustomersPage() {
             {pagination ? `${pagination.total} total` : "Loading..."}
           </p>
         </div>
-        <Button onClick={openCreate}>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link href="/dashboard/audience">Labels & segments</Link></Button><Button onClick={openCreate}>
           <Plus className="size-4" />
           Add customer
-        </Button>
+        </Button></div>
       </div>
 
       <Card>
@@ -154,7 +165,7 @@ export default function CustomersPage() {
                 setTag(e.target.value);
               }}
             >
-              <option value="">All segments</option>
+              <option value="">All automatic tags</option>
               {TAG_OPTIONS.map((option) => (
                 <option key={option} value={option}>
                   {option.replace("_", " ")}
@@ -162,6 +173,7 @@ export default function CustomersPage() {
               ))}
             </select>
           </div>
+          <AudienceFilter value={audience} onChange={(value) => { setAudience(value); setPage(1); }} />
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -179,7 +191,7 @@ export default function CustomersPage() {
                   <TableRow>
                     <TableHead>Name</TableHead>
                     <TableHead>Phone</TableHead>
-                    <TableHead>Segment</TableHead>
+                    <TableHead>Tags & labels</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Visits</TableHead>
                     <TableHead className="text-right">Total spent</TableHead>
@@ -202,6 +214,7 @@ export default function CustomersPage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
+                          {audienceData.data?.labels.filter((label) => customer.labelIds?.includes(label._id)).map((label) => <span key={label._id} className={`rounded-full border px-2 py-1 text-xs ${labelColors[label.color]}`}>{label.name}</span>)}
                           {customer.tags.slice(0, 2).map((t) => (
                             <Badge key={t} variant="outline">
                               {t}

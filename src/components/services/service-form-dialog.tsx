@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -28,7 +28,11 @@ const PRESET_COLORS = [
   "#8b5cf6",
 ];
 
-export function ServiceFormDialog({
+export function ServiceFormDialog(props: Parameters<typeof ServiceForm>[0]) {
+  return props.open ? <ServiceForm key={props.service?._id ?? "new"} {...props} /> : null;
+}
+
+function ServiceForm({
   open,
   onOpenChange,
   service,
@@ -44,19 +48,9 @@ export function ServiceFormDialog({
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
-  const [selectedStaff, setSelectedStaff] = useState<string[]>([]);
-  const [selectedColor, setSelectedColor] = useState(PRESET_COLORS[0]);
-  const [discountEnabled, setDiscountEnabled] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setErrors({});
-      setFormError("");
-      setSelectedStaff(service?.assignedStaff ?? []);
-      setSelectedColor(service?.color ?? PRESET_COLORS[0]);
-      setDiscountEnabled(Boolean(service?.discount?.isActive));
-    }
-  }, [open, service]);
+  const [selectedStaff, setSelectedStaff] = useState<string[]>(service?.assignedStaff ?? []);
+  const [selectedColor, setSelectedColor] = useState(service?.color ?? PRESET_COLORS[0]);
+  const [discountEnabled, setDiscountEnabled] = useState(Boolean(service?.discount?.isActive));
 
   function toggleStaff(id: string) {
     setSelectedStaff((prev) =>

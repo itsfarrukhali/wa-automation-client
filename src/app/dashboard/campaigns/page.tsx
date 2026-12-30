@@ -16,6 +16,7 @@ import {
 import { useCampaignAnalytics, useCampaignList } from "@/hooks/use-campaigns";
 import {
   CAMPAIGN_STATUSES,
+  campaignMoney,
   type Campaign,
   type CampaignListParams,
   type CampaignStatus,
@@ -24,8 +25,12 @@ import { CampaignStatusBadge } from "@/components/campaigns/campaign-status-badg
 import { CampaignFormDialog } from "@/components/campaigns/campaign-form-dialog";
 import { CampaignDetailSheet } from "@/components/campaigns/campaign-detail-sheet";
 import { LaunchCampaignDialog } from "@/components/campaigns/launch-campaign-dialog";
+import { ChoiceMenu } from "@/components/ui/choice-menu";
+import { useMessageEvents } from "@/hooks/use-messages";
 
 export default function CampaignsPage() {
+  useMessageEvents();
+  const [reportDays, setReportDays] = useState("30");
   const [statusFilter, setStatusFilter] = useState<CampaignStatus | "">("");
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
@@ -39,7 +44,7 @@ export default function CampaignsPage() {
     [page, statusFilter],
   );
   const { data, isLoading, isFetching } = useCampaignList(params);
-  const { data: analytics } = useCampaignAnalytics(30);
+  const { data: analytics, isError: analyticsError, isLoading: analyticsLoading } = useCampaignAnalytics(Number(reportDays));
 
   const campaigns = data?.campaigns ?? [];
 
@@ -58,23 +63,39 @@ export default function CampaignsPage() {
         </Button>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">Message attempts in the selected period · statuses update automatically</p><ChoiceMenu label="Campaign reporting period" value={reportDays} onChange={setReportDays} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }]} /></div>
+      {analyticsError && <p role="alert" className="text-sm text-destructive">Could not load campaign metrics. Retrying automatically.</p>}
+      {analyticsLoading && <p className="text-sm text-muted-foreground">Loading delivery metrics…</p>}
       {analytics && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <SummaryStat label="Sent (30d)" value={analytics.totals.sent} />
+          <SummaryStat label="Sent" value={analytics.totals.sent} />
           <SummaryStat
-            label="Delivery rate"
-            value={`${Math.round(analytics.rates.deliveryRate)}%`}
+            label={`Delivered · ${Math.round(analytics.rates.deliveryRate)}% of sent`}
+            value={analytics.totals.delivered}
           />
           <SummaryStat
-            label="Read rate"
-            value={`${Math.round(analytics.rates.readRate)}%`}
+            label={`Read · ${Math.round(analytics.rates.readRate)}% of sent`}
+            value={analytics.totals.read}
           />
           <SummaryStat
-            label="Revenue attributed"
-            value={`Rs ${analytics.totals.revenue.toLocaleString()}`}
+            label={`Failed · ${Math.round(analytics.rates.failureRate)}% of attempts`}
+            value={analytics.totals.failed}
           />
         </div>
       )}
+      {analytics && <div className="space-y-2"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryStat label={`Replying customers · ${Math.round(analytics.rates.responseRate)}% response rate`} value={analytics.totals.responded} />
+        <SummaryStat label="Attributed bookings" value={analytics.totals.appointmentsBooked} />
+        <SummaryStat label="Booking conversion rate" value={`${Math.round(analytics.rates.conversionRate)}%`} />
+        <SummaryStat label="Completed visits" value={analytics.totals.completedBookings} />
+      </div><p className="text-xs text-muted-foreground">{analytics.attributionDays}-day attribution for sends in the selected period. Customer rates are counted once per campaign; cancelled/no-show bookings are excluded. Open a campaign to inspect linked replies and bookings.</p></div>}
+
+      {analytics && <section className="space-y-2" aria-label="Campaign financial summary"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryStat label="Booking value" value={campaignMoney(analytics.totals.bookedValue, analytics.currency)} />
+        <SummaryStat label="Received revenue · after refunds" value={campaignMoney(analytics.totals.revenue, analytics.currency)} />
+        <SummaryStat label="Actual campaign cost" value={analytics.totals.cost === null ? "Incomplete" : campaignMoney(analytics.totals.cost, analytics.currency)} />
+        <SummaryStat label="Campaign ROI" value={analytics.rates.roi === null ? "Unavailable" : `${analytics.rates.roi.toLocaleString()}%`} />
+      </div><p className="text-xs text-muted-foreground">Financial totals follow sends in the selected period and include later payments/refunds. {analytics.unavailableCostCampaigns > 0 ? `${analytics.unavailableCostCampaigns} campaign(s) need a recorded cost in the current currency or a complete send period. Known cost subtotal: ${campaignMoney(analytics.totals.knownCost, analytics.currency)}.` : "ROI uses recorded payments after refunds and manually recorded campaign costs."} Open a campaign for payment and cost details.</p></section>}
 
       <div className="flex flex-wrap gap-2">
         <Button
@@ -97,7 +118,7 @@ export default function CampaignsPage() {
               setStatusFilter(status);
             }}
           >
-            {status}
+            {status === "scheduled" ? "Planned" : status}
           </Button>
         ))}
       </div>
@@ -122,6 +143,11 @@ export default function CampaignsPage() {
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Targeted</TableHead>
                     <TableHead className="text-right">Sent</TableHead>
+                    <TableHead className="text-right">Delivered</TableHead>
+                    <TableHead className="text-right">Read</TableHead>
+                    <TableHead className="text-right">Failed</TableHead>
+                    <TableHead className="text-right" title="Unique customers who replied">Replied</TableHead>
+                    <TableHead className="text-right">Bookings</TableHead>
                     <TableHead>Created</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -145,6 +171,11 @@ export default function CampaignsPage() {
                       <TableCell className="text-right">
                         {campaign.metrics.sent}
                       </TableCell>
+                      <TableCell className="text-right">{campaign.metrics.delivered}</TableCell>
+                      <TableCell className="text-right">{campaign.metrics.read}</TableCell>
+                      <TableCell className="text-right">{campaign.metrics.failed}</TableCell>
+                      <TableCell className="text-right">{campaign.metrics.responded}</TableCell>
+                      <TableCell className="text-right">{campaign.metrics.appointmentsBooked}</TableCell>
                       <TableCell>
                         {new Date(campaign.createdAt).toLocaleDateString()}
                       </TableCell>

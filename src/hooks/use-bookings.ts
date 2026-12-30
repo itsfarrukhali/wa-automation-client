@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth-provider";
 import {
   addPayment,
+  recordRefund,
   createBooking,
   deleteBooking,
   getBooking,
@@ -62,7 +63,11 @@ export function useBooking(bookingId: string | null) {
 
 function useInvalidateBookings() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: [KEY] });
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: [KEY] });
+    void queryClient.invalidateQueries({ queryKey: ["customers", "inbox-context"] });
+    void queryClient.invalidateQueries({ queryKey: ["campaigns"] });
+  };
 }
 
 export function useCreateBooking() {
@@ -124,6 +129,15 @@ export function useDeleteBooking() {
   const invalidate = useInvalidateBookings();
   return useMutation({
     mutationFn: (id: string) => deleteBooking(id, token as string),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRecordRefund() {
+  const { token } = useAuth();
+  const invalidate = useInvalidateBookings();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; amount: number; method: PaymentMethod; reason: string; requestId: string }) => recordRefund(id, body, token as string),
     onSuccess: invalidate,
   });
 }

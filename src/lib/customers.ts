@@ -39,6 +39,7 @@ export type Customer = {
   whatsappNumber?: string;
   email?: string;
   tags: CustomerTag[];
+  labelIds?: string[];
   status: CustomerStatus;
   source: CustomerSource;
   totalVisits: number;
@@ -55,7 +56,28 @@ export type Customer = {
   createdAt: string;
 };
 
+export type InboxCustomerBooking = {
+  _id: string;
+  scheduledAt: string;
+  status: string;
+  paymentStatus: string;
+  totalAmount: number;
+  amountPaid: number;
+  serviceName: string;
+  staffName: string | null;
+};
+
+export type InboxCustomerContext = {
+  customer: Pick<Customer, "_id" | "name" | "phone" | "whatsappNumber" | "email" | "status" | "source" | "consentGiven" | "whatsappOptIn" | "whatsappOptInAt" | "whatsappOptInSource" | "optedOut" | "lastVisit" | "totalVisits" | "totalAppointments" | "totalSpent" | "tags" | "notes" | "createdAt"> & { photoUrl?: string | null; labelIds?: string[] };
+  timezone: string;
+  currency: string;
+  upcomingBooking: InboxCustomerBooking | null;
+  recentBookings: InboxCustomerBooking[];
+};
+
 export type CustomerListParams = {
+  labelId?: string;
+  segmentId?: string;
   page?: number;
   limit?: number;
   search?: string;
@@ -94,6 +116,11 @@ export async function getCustomer(customerId: string, token: string) {
     { token },
   );
   return res.data.customer;
+}
+
+export async function getInboxCustomerContext(customerId: string, token: string) {
+  const res = await apiRequest<ApiEnvelope<InboxCustomerContext>>(`/customers/${customerId}/inbox-context`, { token });
+  return res.data;
 }
 
 export type CustomerFormInput = {

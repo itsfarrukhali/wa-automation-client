@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ChoiceMenu } from "@/components/ui/choice-menu";
 import { useLaunchCampaign } from "@/hooks/use-campaigns";
 import { ApiError } from "@/lib/api";
 import type { Campaign, LaunchDryRunResult } from "@/lib/campaigns";
@@ -28,6 +29,7 @@ export function LaunchCampaignDialog({
     null,
   );
   const [error, setError] = useState("");
+  const [sendMode, setSendMode] = useState<"template" | "text">("template");
 
   async function runDryRun() {
     if (!campaign) return;
@@ -35,7 +37,7 @@ export function LaunchCampaignDialog({
     try {
       const result = await launchCampaign.mutateAsync({
         id: campaign._id,
-        body: { dryRun: true, sendMode: "template" },
+        body: { dryRun: true, sendMode, allowPartial: true },
       });
       if (result.dryRun) setDryRunResult(result);
     } catch (err) {
@@ -54,11 +56,13 @@ export function LaunchCampaignDialog({
         body: {
           dryRun: false,
           allowPartial: true,
-          sendMode: "template",
+          sendMode,
+          audienceHash: dryRunResult?.audienceHash,
         },
       });
       handleClose();
     } catch (err) {
+      setDryRunResult(null);
       setError(
         err instanceof ApiError ? err.message : "Failed to launch campaign",
       );
@@ -68,6 +72,7 @@ export function LaunchCampaignDialog({
   function handleClose() {
     setDryRunResult(null);
     setError("");
+    setSendMode("template");
     onOpenChange(false);
   }
 
@@ -81,12 +86,17 @@ export function LaunchCampaignDialog({
           <DialogTitle>Launch &quot;{campaign?.name}&quot;</DialogTitle>
         </DialogHeader>
 
+        <div className="space-y-2">
+          <p className="text-sm font-medium">What should customers receive?</p>
+          <ChoiceMenu label="Campaign send mode" className="w-full" value={sendMode} disabled={launchCampaign.isPending} onChange={(value) => { setSendMode(value as "template" | "text"); setDryRunResult(null); setError(""); }} options={[{ value: "template", label: "Approved WhatsApp template" }, { value: "text", label: "Custom text (24-hour reply window)" }]} />
+          <p className="text-xs text-muted-foreground">{sendMode === "template" ? `Sends ${campaign?.whatsappTemplate?.templateName || "the selected template"} (${campaign?.whatsappTemplate?.language || "en"}). The custom text does not replace this template.` : "Sends your personalized custom text. Every recipient must have messaged your business in the last 24 hours. No template will be substituted."}</p>
+        </div>
+
         {!dryRunResult ? (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
               We&apos;ll first show you exactly who will receive this and how
-              many messages count against your monthly limit — nothing sends
-              yet.
+              many messages count against your monthly limit. Review the message below before confirming. No messages are sent during preview.
             </p>
             {error && (
               <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -134,7 +144,7 @@ export function LaunchCampaignDialog({
                   <div className="font-medium">
                     {p.name} · {p.phone}
                   </div>
-                  <div className="text-muted-foreground line-clamp-1">
+                  <div className="whitespace-pre-wrap break-words text-muted-foreground">
                     {p.message}
                   </div>
                 </div>

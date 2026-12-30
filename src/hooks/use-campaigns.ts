@@ -9,6 +9,11 @@ import {
   createCampaign,
   getCampaign,
   getCampaignAnalytics,
+  getCampaignReport,
+  getCampaignOutcomes,
+  recordCampaignCost,
+  type CampaignOutcomeKind,
+  type CampaignReportStatus,
   launchCampaign,
   listCampaigns,
   pauseCampaign,
@@ -32,6 +37,7 @@ export function useCampaignList(
     queryFn: () => listCampaigns(params, token as string),
     enabled: Boolean(token) && (options.enabled ?? true),
     placeholderData: (previous) => previous,
+    refetchInterval: 15000,
   });
 }
 
@@ -41,12 +47,8 @@ export function useCampaign(campaignId: string | null) {
     queryKey: [KEY, "detail", campaignId],
     queryFn: () => getCampaign(campaignId as string, token as string),
     enabled: Boolean(token) && Boolean(campaignId),
-    // Sending campaigns change fast — poll while open.
-    refetchInterval: (query) =>
-      query.state.data?.status === "sending" ||
-      query.state.data?.status === "processing"
-        ? 4000
-        : false,
+    // Delivery and read receipts keep arriving after sending completes.
+    refetchInterval: 15000,
   });
 }
 
@@ -56,6 +58,26 @@ export function useCampaignAnalytics(days = 30) {
     queryKey: [KEY, "analytics", days],
     queryFn: () => getCampaignAnalytics(days, token as string),
     enabled: Boolean(token),
+    refetchInterval: 15000,
+  });
+}
+
+export function useCampaignReport(campaignId: string, params: { page: number; status: CampaignReportStatus }) {
+  const { token } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "report", campaignId, params],
+    queryFn: () => getCampaignReport(campaignId, params, token as string),
+    enabled: Boolean(token && campaignId),
+    refetchInterval: 15000,
+  });
+}
+
+export function useCampaignOutcomes(campaignId: string, params: { kind: CampaignOutcomeKind; page: number }) {
+  const { token } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "outcomes", campaignId, params],
+    queryFn: () => getCampaignOutcomes(campaignId, params, token as string),
+    enabled: Boolean(token && campaignId), refetchInterval: 15000,
   });
 }
 
@@ -78,6 +100,15 @@ function useInvalidateCampaigns() {
     if (campaignId)
       queryClient.invalidateQueries({ queryKey: [KEY, "detail", campaignId] });
   };
+}
+
+export function useRecordCampaignCost() {
+  const { token } = useAuth();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; amount: number | null; notes: string }) => recordCampaignCost(id, body, token as string),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: [KEY] }); },
+  });
 }
 
 export function useCreateCampaign() {
@@ -115,6 +146,7 @@ export function useLaunchCampaign() {
     }: {
       id: string;
       body: {
+        audienceHash?: string;
         dryRun?: boolean;
         allowPartial?: boolean;
         sendMode?: "text" | "template";

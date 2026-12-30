@@ -6,6 +6,8 @@ import { Users } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/onboarding/field";
 import { CustomerCombobox } from "@/components/bookings/customer-combobox";
+import { useAudience } from "@/hooks/use-audience";
+import { ChoiceMenu } from "@/components/ui/choice-menu";
 import {
   TARGET_TAGS,
   type CampaignTarget,
@@ -19,6 +21,7 @@ export function TargetBuilder({
   target: CampaignTarget;
   onChange: (target: CampaignTarget) => void;
 }) {
+  const audience = useAudience();
   const [pendingCustomer, setPendingCustomer] = useState<{
     id: string;
     label: string;
@@ -65,8 +68,11 @@ export function TargetBuilder({
         Who should receive this?
       </div>
 
+      <div className="grid gap-3 sm:grid-cols-2"><Field label="Customer label"><ChoiceMenu label="Campaign audience label" className="w-full" value={target.labelId || ""} onChange={(value) => onChange({ ...target, labelId: value || undefined })} options={[{ value: "", label: "Any label" }, ...(audience.data?.labels.map((label) => ({ value: label._id, label: label.name })) ?? [])]} /></Field><Field label="Saved segment"><ChoiceMenu label="Campaign saved segment" className="w-full" value={target.segmentId || ""} onChange={(value) => onChange({ ...target, segmentId: value || undefined })} options={[{ value: "", label: "Any segment" }, ...(audience.data?.segments.map((segment) => ({ value: segment._id, label: segment.name })) ?? [])]} /></Field></div>
+      {audience.isError && <p role="alert" className="text-xs text-destructive">Could not load labels and segments. Retry before selecting an audience.</p>}
+      <p className="text-xs text-muted-foreground">All selected conditions must match. Only active, opted-in customers who have not opted out are included. Shared WhatsApp numbers receive one message. Saved segments are evaluated again at launch.</p>
       <div>
-        <span className="text-sm font-medium">Segments</span>
+        <span className="text-sm font-medium">Automatic customer tags</span>
         <div className="mt-2 flex flex-wrap gap-2">
           {TARGET_TAGS.map((tag) => (
             <button
@@ -84,8 +90,7 @@ export function TargetBuilder({
           ))}
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Leave empty and use filters/specific customers below instead, or
-          combine both — any match is included.
+          Any selected tag can match. Labels, segments, additional filters and specific customer selections narrow the audience further. With no filters, all eligible customers are included.
         </p>
       </div>
 
@@ -167,28 +172,7 @@ export function TargetBuilder({
             placeholder="Karachi"
           />
         </Field>
-        <Field label="Gender">
-          <select
-            value={target.filters?.gender ?? ""}
-            onChange={(e) =>
-              updateFilter(
-                "gender",
-                (e.target.value ||
-                  undefined) as CampaignTarget["filters"] extends infer F
-                  ? F extends { gender?: infer G }
-                    ? G
-                    : never
-                  : never,
-              )
-            }
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm"
-          >
-            <option value="">Any</option>
-            <option value="male">Male</option>
-            <option value="female">Female</option>
-            <option value="other">Other</option>
-          </select>
-        </Field>
+        <Field label="Gender"><ChoiceMenu label="Campaign gender filter" className="w-full" value={target.filters?.gender ?? ""} onChange={(value) => updateFilter("gender", (value || undefined) as NonNullable<CampaignTarget["filters"]>["gender"])} options={[{ value: "", label: "Any" }, { value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "other", label: "Other" }]} /></Field>
       </div>
 
       <div>

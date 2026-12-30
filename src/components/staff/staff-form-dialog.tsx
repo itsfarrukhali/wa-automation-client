@@ -1,7 +1,7 @@
 // src/components/staff/staff-form-dialog.tsx
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +16,11 @@ import { useCreateStaff, useUpdateStaff } from "@/hooks/use-staff";
 import { ApiError } from "@/lib/api";
 import type { StaffMember } from "@/lib/staff";
 
-export function StaffFormDialog({
+export function StaffFormDialog(props: Parameters<typeof StaffForm>[0]) {
+  return props.open ? <StaffForm key={props.staff?._id ?? "new"} {...props} /> : null;
+}
+
+function StaffForm({
   open,
   onOpenChange,
   staff,
@@ -30,13 +34,6 @@ export function StaffFormDialog({
   const updateStaff = useUpdateStaff();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
-
-  useEffect(() => {
-    if (open) {
-      setErrors({});
-      setFormError("");
-    }
-  }, [open]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

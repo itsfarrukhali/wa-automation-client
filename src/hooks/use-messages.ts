@@ -21,10 +21,13 @@ import {
   sendTemplateMessage,
   sendTextMessage,
   markConversationRead,
+  getConversationAssignees,
+  updateConversation,
+  type ConversationStatus,
 } from "@/lib/messages";
 
 const KEY = "messages";
-const FALLBACK_REFETCH_INTERVAL_MS = 60_000;
+const FALLBACK_REFETCH_INTERVAL_MS = 5_000;
 type RealtimeStatus = "connecting" | "connected" | "disconnected";
 type MessageEvent = {
   action?: string;
@@ -58,16 +61,16 @@ export function useMessageRealtimeStatus() {
 }
 
 export function useInbox(
-  params: { status?: "all" | "unread" | "needs_human"; search?: string } = {},
+  params: { status?: "all" | "unread" | "needs_human"; conversationStatus?: "all" | ConversationStatus; assignment?: "all" | "mine" | "unassigned"; search?: string; labelId?: string; segmentId?: string } = {},
 ) {
   const { token } = useAuth();
-  const status = useMessageRealtimeStatus();
   return useQuery({
     queryKey: [KEY, "inbox", params],
     queryFn: () => getInbox({ limit: 50, ...params }, token as string),
     enabled: Boolean(token),
-    refetchInterval:
-      status === "connected" ? false : FALLBACK_REFETCH_INTERVAL_MS,
+    // Events are process-local on the backend, so another server instance may
+    // receive a webhook without notifying this connection.
+    refetchInterval: FALLBACK_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
@@ -75,7 +78,6 @@ export function useInbox(
 
 export function useConversationThread(customerId: string | null) {
   const { token } = useAuth();
-  const status = useMessageRealtimeStatus();
   return useInfiniteQuery({
     queryKey: [KEY, "thread", customerId],
     queryFn: ({ pageParam }) =>
@@ -90,10 +92,26 @@ export function useConversationThread(customerId: string | null) {
         ? lastPage.nextBefore
         : undefined,
     enabled: Boolean(token) && Boolean(customerId),
-    refetchInterval:
-      status === "connected" ? false : FALLBACK_REFETCH_INTERVAL_MS,
+    refetchInterval: FALLBACK_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
+  });
+}
+
+export function useConversationAssignees() {
+  const { token, user } = useAuth();
+  return useQuery({ queryKey: [KEY, "assignees"], queryFn: () => getConversationAssignees(token as string), enabled: Boolean(token && user && user.role !== "staff") });
+}
+
+export function useUpdateConversation() {
+  const { token } = useAuth();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ customerId, ...data }: { customerId: string; status?: ConversationStatus; assignedTo?: string | null }) => updateConversation(customerId, data, token as string),
+    onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: [KEY, "thread", variables.customerId] });
+      void client.invalidateQueries({ queryKey: [KEY, "inbox"] });
+    },
   });
 }
 
@@ -126,6 +144,7 @@ export function useMessageEvents() {
         retryDelay = 1_000;
         setRealtimeStatus("connected");
         queryClient.invalidateQueries({ queryKey: [KEY] });
+        queryClient.invalidateQueries({ queryKey: ["campaigns"] });
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
@@ -296,6 +315,12 @@ function replaceOptimisticMessage(
     [KEY, "thread", customerId],
     (current) => {
       if (!current) return current;
+      // A delivery webhook can arrive before the send request finishes. Keep
+      // that newer status instead of replacing it with the original "sent".
+      const liveMessage = current.pages
+        .flatMap((page) => page.messages)
+        .find((item) => item._id === message._id);
+      const resolvedMessage = liveMessage ? { ...message, ...liveMessage } : message;
       return {
         ...current,
         pages: current.pages.map((page, pageIndex) => {
@@ -303,13 +328,13 @@ function replaceOptimisticMessage(
             (item) => item._id !== message._id,
           );
           const messages = withoutServerDuplicate.map((item) =>
-            item._id === optimisticId ? message : item,
+            item._id === optimisticId ? resolvedMessage : item,
           );
           if (pageIndex === 0 && !messages.some((item) => item._id === message._id)) {
             const replacedOptimistic = page.messages.some(
               (item) => item._id === optimisticId,
             );
-            if (!replacedOptimistic) messages.unshift(message);
+            if (!replacedOptimistic) messages.unshift(resolvedMessage);
           }
           return { ...page, messages };
         }),
@@ -320,6 +345,9 @@ function replaceOptimisticMessage(
 
 function applyMessageEvent(queryClient: QueryClient, event: MessageEvent) {
   const { customerId, message, messageId } = event;
+  if (message?.campaignId || message?.direction === "in" || event.action === "created_inbound" || event.action === "updated_status") {
+    queryClient.invalidateQueries({ queryKey: ["campaigns"] });
+  }
 
   if (customerId && message?._id) {
     queryClient.setQueryData<ThreadHistory>(
@@ -362,7 +390,9 @@ function applyMessageEvent(queryClient: QueryClient, event: MessageEvent) {
 
   if (
     customerId &&
-    (event.action === "customer_opted_out" ||
+    (message?.direction === "in" ||
+      event.action === "conversation_updated" ||
+      event.action === "customer_opted_out" ||
       event.action === "customer_opted_in")
   ) {
     queryClient.invalidateQueries({ queryKey: [KEY, "thread", customerId] });
