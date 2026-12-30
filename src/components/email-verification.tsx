@@ -61,8 +61,10 @@ export function EmailVerification({ verificationToken = "" }: { verificationToke
   }
 
   async function signOut() {
-    await logout();
-    router.replace("/login");
+    try {
+      await logout();
+      router.replace("/login");
+    } catch { setError("Could not sign out. Check your connection and try again."); }
   }
 
   return (

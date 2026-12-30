@@ -11,6 +11,7 @@ const PROTECTED_PREFIXES = [
   "/settings",
   "/bookings",
   "/customers",
+  "/platform-admin",
 ];
 
 export function proxy(request: NextRequest) {

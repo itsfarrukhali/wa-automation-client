@@ -2,6 +2,7 @@
 
 import { Activity, LogOut, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -9,10 +10,13 @@ import { Button } from "@/components/ui/button";
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
   const router = useRouter();
+  const [logoutError, setLogoutError] = useState("");
 
   async function handleLogout() {
-    await auth.logout();
-    router.replace("/login");
+    try {
+      await auth.logout();
+      router.replace("/login");
+    } catch { setLogoutError("Could not sign out. Check your connection and try again."); }
   }
 
   return (
@@ -41,7 +45,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </Button>
         </div>
       </header>
-      <div className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">{children}</div>
+      <div className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">
+        {logoutError && <p role="alert" className="mb-4 text-sm text-destructive">{logoutError}</p>}
+        {children}
+      </div>
     </main>
   );
 }

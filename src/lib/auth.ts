@@ -51,11 +51,12 @@ export async function signup(payload: SignupPayload) {
   return response.data;
 }
 
-export async function fetchMe(token: string) {
+export async function fetchMe(token: string, skipSessionRecovery = false) {
   const response = await apiRequest<ApiEnvelope<{ user: AuthUser }>>(
     "/auth/me",
     {
       token,
+      skipSessionRecovery,
     },
   );
   return response.data.user;

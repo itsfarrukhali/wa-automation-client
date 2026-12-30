@@ -47,7 +47,7 @@ export function RouteGuard({ children }: { children: ReactNode }) {
     };
   }, [isReady, token, user, router]);
 
-  if (!isReady || !checked) {
+  if (!isReady || !checked || !token || !user?.isEmailVerified || ["admin", "superadmin"].includes(user.role)) {
     return (
       <div className="grid min-h-screen place-items-center">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />

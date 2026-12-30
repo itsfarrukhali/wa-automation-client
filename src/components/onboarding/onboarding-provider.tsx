@@ -56,7 +56,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     load();
   }, [isReady, token, user, router, load]);
 
-  if (!isReady || (!status && !loadFailed)) {
+  if (!isReady || !token || !user?.isEmailVerified || (!status && !loadFailed)) {
     return (
       <div className="grid min-h-screen place-items-center">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />

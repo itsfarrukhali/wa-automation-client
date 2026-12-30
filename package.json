@@ -11,6 +11,7 @@
     "start": "next start --port 3001",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test:session": "node --test tests/session.test.mjs",
     "test:smoke": "node --test tests/verification-http.test.mjs"
   },
   "dependencies": {

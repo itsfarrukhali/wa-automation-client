@@ -9,7 +9,15 @@ export const API_BASE_URL =
 
 type ApiOptions = RequestInit & {
   token?: string | null;
+  skipSessionRecovery?: boolean;
 };
+
+import type { SessionController } from "./session-controller";
+
+let sessionController: SessionController | null = null;
+export function configureSessionRecovery(controller: SessionController | null) {
+  sessionController = controller;
+}
 
 export type ApiFieldError = { field: string; message: string };
 
@@ -25,15 +33,20 @@ export class ApiError extends Error {
 
 export async function apiRequest<T>(
   path: string,
-  { token, headers, ...options }: ApiOptions = {},
+  { token, headers, skipSessionRecovery, ...options }: ApiOptions = {},
 ): Promise<T> {
+  // Credential validation failures (e.g. wrong current password) are not an
+  // expired access session and must not replay the auth operation.
+  const recoverable = !path.startsWith("/auth/") || /^\/auth\/(me|sessions)(\?|$)/.test(path);
+  const controller = skipSessionRecovery || !recoverable ? null : sessionController;
+  const requestToken = token ? controller?.requestToken(token) ?? token : token;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers: {
         "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {}),
         ...headers,
       },
       credentials: "include",
@@ -46,6 +59,20 @@ export async function apiRequest<T>(
       "Couldn't reach the server. Check your connection or API configuration.",
       0,
     );
+  }
+
+  if (response.status === 401 && requestToken && controller) {
+    const renewed = await controller.recover(requestToken);
+    if (renewed) {
+      try {
+        // Only an explicit authentication rejection is replayed, once. Network
+        // errors and ordinary application failures never repeat a mutation.
+        return await apiRequest<T>(path, { ...options, headers, token: renewed, skipSessionRecovery: true });
+      } catch (error) {
+        if (error instanceof ApiError && error.statusCode === 401) controller.invalidate(renewed);
+        throw error;
+      }
+    }
   }
 
   const text = await response.text();

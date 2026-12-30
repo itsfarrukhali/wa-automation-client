@@ -2,6 +2,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { WhatsAppSetupNotice } from "@/components/dashboard/whatsapp-setup-notice";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -31,7 +32,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { logout as logoutRequest } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const operationalNavItems = [
@@ -75,16 +75,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const [logoutError, setLogoutError] = useState("");
 
   if (!auth.user) return null;
   const user = auth.user;
 
   async function handleLogout() {
     try {
-      await logoutRequest(auth.token);
-    } finally {
-      auth.clearSession();
+      await auth.logout();
       router.replace("/login");
+    } catch {
+      setLogoutError("Could not sign out. Check your connection and try again.");
     }
   }
 
@@ -166,7 +167,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </header>
 
           <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 md:px-6 lg:pb-5">
-            {!user.isEmailVerified && (
+              {logoutError && <p role="alert" className="mb-4 rounded-md border border-destructive/30 p-3 text-sm text-destructive">{logoutError}</p>}
+              {!user.isEmailVerified && (
               <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                 Verify your email to unlock live bookings, messages, campaigns,
                 and reports.

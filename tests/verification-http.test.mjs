@@ -78,3 +78,35 @@ test("verified users leave the waiting screen for the dashboard", async () => {
   assert.equal(response.status, 307);
   assert.equal(new URL(response.headers.get("location"), origin).pathname, "/dashboard");
 });
+
+test("anonymous reloads of critical app routes redirect to sign-in", async () => {
+  for (const path of ["/dashboard", "/dashboard/inbox", "/dashboard/customers", "/dashboard/bookings", "/dashboard/campaigns", "/onboarding/step-5", "/platform-admin"]) {
+    const response = await page(path);
+    assert.equal(response.status, 307, path);
+    const target = new URL(response.headers.get("location"), origin);
+    assert.equal(target.pathname, "/login", path);
+    assert.equal(target.searchParams.get("next"), path);
+  }
+});
+
+test("unverified session hints send critical app reloads to verification", async () => {
+  for (const path of ["/dashboard/inbox", "/dashboard/bookings", "/onboarding/step-5", "/platform-admin"]) {
+    const response = await page(path, "zario_session_hint=unverified");
+    assert.equal(response.status, 307, path);
+    assert.equal(new URL(response.headers.get("location"), origin).pathname, "/verify-email", path);
+  }
+});
+
+test("verified hints allow critical page reloads without a server redirect loop", async () => {
+  for (const path of ["/dashboard", "/dashboard/inbox", "/dashboard/customers", "/dashboard/bookings", "/dashboard/campaigns", "/onboarding/step-5"]) {
+    assert.equal((await page(path, "zario_session_hint=verified")).status, 200, path);
+  }
+  // This is routing acceptance only: a hint is never proof of authorization.
+});
+
+test("logged-in hints leave login while a cleared hint shows the sign-in form", async () => {
+  assert.equal((await page("/login", "zario_session_hint=verified")).status, 307);
+  const loggedOut = await page("/login");
+  assert.equal(loggedOut.status, 200);
+  assert.match(await loggedOut.text(), /Welcome back/);
+});
