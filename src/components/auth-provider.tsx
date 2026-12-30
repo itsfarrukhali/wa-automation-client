@@ -58,7 +58,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     configureSessionRecovery(controller);
     try { localStorage.removeItem("zario.accessToken"); } catch { /* storage may be disabled */ }
     controller.restore().catch(() => {
-      if (!cancelled) controller.clear();
+      // The controller already clears rejected sessions. A late bootstrap
+      // failure must not clear a newer login received from another tab.
+      if (!cancelled && !controller.get()) clearSessionHint();
     }).finally(() => { if (!cancelled) setIsReady(true); });
 
     function receiveChange(event: StorageEvent) {
