@@ -137,7 +137,7 @@ export function OverviewContent() {
             ) : conversations.slice(0, 5).map((conversation) => (
               <Link key={conversation.customer._id} href="/dashboard/inbox" className="block rounded-md border p-3 transition-colors hover:bg-muted/60">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0"><div className="truncate font-medium">{conversation.customer.name}</div><div className="truncate text-xs text-muted-foreground">{conversation.lastMessage.content ?? "Media message"}</div></div>
+                  <div className="min-w-0"><div className="truncate font-medium">{conversation.customer.name}</div><div className="truncate text-xs text-muted-foreground">{conversation.lastMessage?.content ?? "No messages yet"}</div></div>
                   {conversation.needsHuman && <Badge variant="warning">Needs reply</Badge>}
                 </div>
               </Link>

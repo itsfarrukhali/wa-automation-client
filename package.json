@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:session": "node --test tests/session.test.mjs",
+    "test:inbox": "node --test tests/inbox-view.test.mjs",
     "test:smoke": "node --test tests/verification-http.test.mjs"
   },
   "dependencies": {

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth-provider";
 import {
@@ -21,6 +22,8 @@ import {
   MessageSquare,
   PanelRight,
   Send,
+  Search,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SavedRepliesDialog } from "@/components/messages/saved-replies-dialog";
@@ -34,10 +37,14 @@ import {
   useSendTextMessage,
   useConversationAssignees,
   useUpdateConversation,
+  useConversationSearch,
 } from "@/hooks/use-messages";
 import { useTemplateList } from "@/hooks/use-templates";
 import { ApiError } from "@/lib/api";
-import type { ConversationStatus, Message } from "@/lib/messages";
+import type { ConversationStatus, Message, MessageSearchFilters } from "@/lib/messages";
+import { Input } from "@/components/ui/input";
+import { getDateKeyInTimezone } from "@/lib/timezone";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { messageDisplayText } from "@/lib/messages";
 import { listSavedReplies } from "@/lib/saved-replies";
 import { cn } from "@/lib/utils";
@@ -50,20 +57,41 @@ export function MessageThread({
   customerId,
   onBack,
   onShowCustomer,
+  initialMessageId = null,
 }: {
   customerId: string | null;
   onBack?: () => void;
   onShowCustomer?: () => void;
+  initialMessageId?: string | null;
 }) {
+  const router = useRouter();
+  const [filters, setFilters] = useState<MessageSearchFilters>(initialMessageId ? { anchorId: initialMessageId } : {});
+  const [searchOpen, setSearchOpen] = useState(Boolean(initialMessageId));
+  const normalizedFilters = useMemo(() => ({ ...filters, search: filters.search?.trim() || undefined }), [filters]);
+  const searchFilters = useDebouncedValue(normalizedFilters, 300);
+  const invalidDateRange = Boolean(searchFilters.dateFrom && searchFilters.dateTo && searchFilters.dateFrom > searchFilters.dateTo);
+  const searchActive = Boolean(searchFilters.search || searchFilters.dateFrom || searchFilters.dateTo || searchFilters.anchorId);
+  const thread = useConversationThread(customerId);
+  const matches = useConversationSearch(customerId, searchFilters, searchActive && !invalidDateRange);
+  const history = searchActive ? matches : thread;
   const {
-    data,
+    data: historyData,
     error: threadError,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
     isLoading,
     refetch,
-  } = useConversationThread(customerId);
+  } = history;
+  const data = thread.data;
+  const timezone = historyData?.pages[0]?.searchTimezone || data?.pages[0]?.searchTimezone || "Asia/Karachi";
+  const filterKey = JSON.stringify(searchFilters);
+  const previousFilterRef = useRef("");
+  function clearSearch() {
+    setFilters({});
+    setSearchOpen(false);
+    if (customerId) router.replace(`/dashboard/inbox?customerId=${encodeURIComponent(customerId)}`, { scroll: false });
+  }
   const sendMessage = useSendTextMessage();
   const workspace = useWorkspaceStatus();
   const messagingUnavailable = workspace.data?.whatsappConnected !== true;
@@ -91,7 +119,7 @@ export function MessageThread({
 
   const messages = useMemo(() => {
     const unique = new Map<string, Message>();
-    data?.pages.forEach((page) => {
+    historyData?.pages.forEach((page) => {
       page.messages.forEach((message) => unique.set(message._id, message));
     });
     return Array.from(unique.values()).sort((left, right) => {
@@ -99,7 +127,7 @@ export function MessageThread({
         new Date(left.sentAt).getTime() - new Date(right.sentAt).getTime();
       return timeDifference || left._id.localeCompare(right._id);
     });
-  }, [data]);
+  }, [historyData]);
 
   const threadCustomer = data?.pages[0]?.customer;
   const populatedCustomer =
@@ -135,12 +163,13 @@ export function MessageThread({
     if (!container || messages.length === 0) return;
 
     const customerChanged = previousCustomerRef.current !== customerId;
+    const filterChanged = previousFilterRef.current !== filterKey;
     const newestChanged =
       previousNewestMessageRef.current !== null &&
       previousNewestMessageRef.current !== newestMessage?._id;
 
     if (
-      customerChanged ||
+      customerChanged || filterChanged ||
       previousNewestMessageRef.current === null ||
       (newestChanged &&
         (isNearBottom(container) || newestMessage?.direction === "out"))
@@ -154,8 +183,9 @@ export function MessageThread({
     }
 
     previousCustomerRef.current = customerId;
+    previousFilterRef.current = filterKey;
     previousNewestMessageRef.current = newestMessage?._id ?? null;
-  }, [customerId, messages.length, newestMessage?._id, newestMessage?.direction]);
+  }, [customerId, messages.length, newestMessage?._id, newestMessage?.direction, filterKey]);
 
   function scrollToLatest(behavior: ScrollBehavior = "smooth") {
     const container = scrollRef.current;
@@ -230,6 +260,7 @@ export function MessageThread({
           throw error;
         }
       }
+      if (searchActive) clearSearch();
       requestAnimationFrame(() => scrollToLatest());
     } catch (err) {
       setSendError(
@@ -269,7 +300,7 @@ export function MessageThread({
 
   return (
     <section className="relative flex h-full min-h-0 w-full flex-col bg-white">
-      <header className="flex min-h-16 shrink-0 items-center gap-3 border-b px-3 sm:px-4">
+      <header className="flex min-h-16 shrink-0 items-center gap-1.5 border-b px-3 sm:gap-3 sm:px-4">
         <Button
           type="button"
           size="icon"
@@ -283,7 +314,7 @@ export function MessageThread({
         <div className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-100 text-sm font-semibold text-emerald-800">
           {(populatedCustomer?.name || "C").slice(0, 1).toUpperCase()}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">
             {populatedCustomer?.name || "Customer conversation"}
           </h2>
@@ -295,7 +326,7 @@ export function MessageThread({
         </div>
         <span
           className={cn(
-            "ml-auto rounded-full px-2.5 py-1 text-xs font-medium",
+            "ml-auto hidden rounded-full px-2.5 py-1 text-xs font-medium xl:inline-flex",
             isOptedOut
               ? "bg-slate-100 text-slate-600"
               : "bg-emerald-50 text-emerald-700",
@@ -306,6 +337,7 @@ export function MessageThread({
         <Button type="button" size="icon" variant="ghost" className="shrink-0" aria-label="Customer details" title="Customer details & bookings" onClick={onShowCustomer}>
           <PanelRight className="size-5" />
         </Button>
+        <Button type="button" size="icon" variant={searchOpen ? "secondary" : "ghost"} className="shrink-0" aria-label="Search this conversation" title="Search messages or dates" onClick={() => searchOpen ? clearSearch() : setSearchOpen(true)}><Search className="size-4" /></Button>
         <ConversationNotes customerId={customerId} />
         <ConversationMacros customerId={customerId} />
       </header>
@@ -319,6 +351,12 @@ export function MessageThread({
         </label> : <span>Assigned to: {data?.pages[0]?.conversation?.assignedTo?.name ?? "Unassigned"}</span>}
         {(updateConversation.isError || assignees.isError) && <span role="alert" className="text-destructive">{updateConversation.error?.message || "Could not load team members."}</span>}
       </div>
+
+      {searchOpen && <div role="search" aria-label="Search conversation messages" className="shrink-0 space-y-2 border-b bg-muted/20 px-3 py-3 sm:px-4">
+        <div className="flex items-center gap-2"><Input autoFocus aria-label="Search message text or filename" placeholder="Search messages or filenames" maxLength={100} value={filters.search || ""} onChange={(event) => setFilters(current => ({ ...current, anchorId: undefined, search: event.target.value }))} /><Button type="button" size="icon" variant="ghost" aria-label="Close message search" onClick={clearSearch}><X className="size-4" /></Button></div>
+        <div className="flex flex-wrap items-end gap-2"><label className="min-w-0 flex-1 text-xs text-muted-foreground">From<Input type="date" aria-label="Messages from date" value={filters.dateFrom || ""} max={filters.dateTo || undefined} onChange={(event) => setFilters(current => ({ ...current, anchorId: undefined, dateFrom: event.target.value || undefined }))} /></label><label className="min-w-0 flex-1 text-xs text-muted-foreground">To<Input type="date" aria-label="Messages to date" value={filters.dateTo || ""} min={filters.dateFrom || undefined} onChange={(event) => setFilters(current => ({ ...current, anchorId: undefined, dateTo: event.target.value || undefined }))} /></label><Button type="button" size="sm" variant="outline" onClick={clearSearch}>Back to latest</Button></div>
+        {invalidDateRange ? <p role="alert" className="text-xs text-destructive">From date must be before or equal to To date.</p> : <p aria-live="polite" className="text-xs text-muted-foreground">{history.isFetching ? "Searching…" : searchActive ? `${historyData?.pages[0]?.totalMatched ?? 0} matching messages` : "Enter text or choose a date range"} · Dates and times: {timezone}</p>}
+      </div>}
 
       <div
         ref={scrollRef}
@@ -369,9 +407,9 @@ export function MessageThread({
           <div className="grid h-full min-h-72 place-items-center px-4 text-center">
             <div>
               <MessageSquare className="mx-auto size-8 text-muted-foreground/60" />
-              <p className="mt-3 text-sm font-medium">No messages yet</p>
+              <p className="mt-3 text-sm font-medium">{searchActive ? "No matching messages" : "No messages yet"}</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Select an approved template below to start the conversation.
+                {searchActive ? "Try another search term or date range." : "Select an approved template below to start the conversation."}
               </p>
             </div>
           </div>
@@ -381,12 +419,12 @@ export function MessageThread({
               const previousMessage = messages[index - 1];
               const showDate =
                 !previousMessage ||
-                new Date(previousMessage.sentAt).toDateString() !==
-                  new Date(message.sentAt).toDateString();
+                getDateKeyInTimezone(new Date(previousMessage.sentAt), timezone) !==
+                  getDateKeyInTimezone(new Date(message.sentAt), timezone);
 
               return (
-                <div key={message._id}>
-                  {showDate && <DateDivider date={message.sentAt} />}
+                <div key={message._id} id={`message-${message._id}`}>
+                  {showDate && <DateDivider date={message.sentAt} timezone={timezone} />}
                   <div
                     className={cn(
                       "flex",
@@ -401,10 +439,11 @@ export function MessageThread({
                         message.direction === "out"
                           ? "rounded-br-sm bg-primary text-primary-foreground"
                           : "rounded-bl-sm border bg-white",
+                        message._id === searchFilters.anchorId && "ring-2 ring-amber-400",
                       )}
                     >
                       <p className="whitespace-pre-wrap">
-                        {messageDisplayText(message)}
+                        <SearchHighlight text={messageDisplayText(message)} query={searchFilters.search} />
                       </p>
                       <div
                         className={cn(
@@ -416,6 +455,7 @@ export function MessageThread({
                       >
                         <span>
                           {new Date(message.sentAt).toLocaleTimeString([], {
+                            timeZone: timezone,
                             hour: "2-digit",
                             minute: "2-digit",
                           })}
@@ -578,18 +618,21 @@ function friendlyStatus(status: Message["status"]) {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
-function DateDivider({ date }: { date: string }) {
+function DateDivider({ date, timezone }: { date: string; timezone: string }) {
   const value = new Date(date);
   const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
+  const todayKey = getDateKeyInTimezone(today, timezone);
+  const valueKey = getDateKeyInTimezone(value, timezone);
+  const yesterday = new Date(`${todayKey}T12:00:00Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
 
   const label =
-    value.toDateString() === today.toDateString()
+    valueKey === todayKey
       ? "Today"
-      : value.toDateString() === yesterday.toDateString()
+      : valueKey === yesterday.toISOString().slice(0, 10)
         ? "Yesterday"
         : value.toLocaleDateString([], {
+            timeZone: timezone,
             day: "numeric",
             month: "short",
             year:
@@ -605,5 +648,12 @@ function DateDivider({ date }: { date: string }) {
       <span className="h-px flex-1 bg-border" />
     </div>
   );
+}
+
+function SearchHighlight({ text, query }: { text: string; query?: string }) {
+  if (!query) return <>{text}</>;
+  const index = text.toLowerCase().indexOf(query.toLowerCase());
+  if (index < 0) return <>{text}</>;
+  return <>{text.slice(0, index)}<mark className="rounded bg-amber-200 px-0.5 text-slate-950">{text.slice(index, index + query.length)}</mark>{text.slice(index + query.length)}</>;
 }
 

@@ -12,20 +12,24 @@ import { cn } from "@/lib/utils";
 
 export function InboxWorkspace({
   initialCustomerId,
+  initialMessageId = null,
 }: {
   initialCustomerId: string | null;
+  initialMessageId?: string | null;
 }) {
   const router = useRouter();
   const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomerId);
+  const [selectedMessageId, setSelectedMessageId] = useState(initialMessageId);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   useMessageEvents();
 
-  function selectConversation(customerId: string) {
+  function selectConversation(customerId: string, messageId?: string) {
     setDetailsOpen(false);
     setSelectedCustomerId(customerId);
+    setSelectedMessageId(messageId ?? null);
     router.replace(
-      `/dashboard/inbox?customerId=${encodeURIComponent(customerId)}`,
+      `/dashboard/inbox?customerId=${encodeURIComponent(customerId)}${messageId ? `&messageId=${encodeURIComponent(messageId)}` : ""}`,
       { scroll: false },
     );
   }
@@ -33,6 +37,7 @@ export function InboxWorkspace({
   function closeConversation() {
     setDetailsOpen(false);
     setSelectedCustomerId(null);
+    setSelectedMessageId(null);
     router.replace("/dashboard/inbox", { scroll: false });
   }
 
@@ -57,8 +62,9 @@ export function InboxWorkspace({
           )}
         >
           <MessageThread
-            key={selectedCustomerId ?? "empty"}
+            key={`${selectedCustomerId ?? "empty"}:${selectedMessageId ?? "latest"}`}
             customerId={selectedCustomerId}
+            initialMessageId={selectedMessageId}
             onBack={closeConversation}
             onShowCustomer={() => setDetailsOpen(true)}
           />

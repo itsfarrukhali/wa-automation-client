@@ -24,6 +24,10 @@ import {
   getConversationAssignees,
   updateConversation,
   type ConversationStatus,
+  type InboxParams,
+  type MessageCursor,
+  type MessageSearchFilters,
+  setConversationPin,
 } from "@/lib/messages";
 
 const KEY = "messages";
@@ -61,7 +65,7 @@ export function useMessageRealtimeStatus() {
 }
 
 export function useInbox(
-  params: { status?: "all" | "unread" | "needs_human"; conversationStatus?: "all" | ConversationStatus; assignment?: "all" | "mine" | "unassigned"; search?: string; labelId?: string; segmentId?: string } = {},
+  params: InboxParams = {},
 ) {
   const { token } = useAuth();
   return useQuery({
@@ -76,6 +80,22 @@ export function useInbox(
   });
 }
 
+export function useInboxPages(params: InboxParams) {
+  const { token } = useAuth();
+  return useInfiniteQuery({ queryKey: [KEY, "inbox", "pages", params], queryFn: ({ pageParam }) => getInbox({ ...params, limit: 50, page: pageParam }, token as string), initialPageParam: 1, getNextPageParam: (last) => last.pagination.hasMore ? last.pagination.page + 1 : undefined, enabled: Boolean(token), refetchInterval: FALLBACK_REFETCH_INTERVAL_MS, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
+}
+
+export function usePinConversation() {
+  const { token } = useAuth();
+  const client = useQueryClient();
+  return useMutation({ mutationFn: ({ customerId, pinned }: { customerId: string; pinned: boolean }) => setConversationPin(customerId, pinned, token as string), onSuccess: () => client.invalidateQueries({ queryKey: [KEY, "inbox"] }) });
+}
+
+export function useConversationSearch(customerId: string | null, filters: MessageSearchFilters, enabled: boolean) {
+  const { token } = useAuth();
+  return useInfiniteQuery({ queryKey: [KEY, "thread-search", customerId, filters], queryFn: ({ pageParam }) => getConversationThread(customerId as string, { ...filters, ...pageParam, limit: 50 }, token as string), initialPageParam: undefined as MessageCursor | undefined, getNextPageParam: (last) => last.hasMore && last.nextBefore && !filters.anchorId ? { before: last.nextBefore, beforeId: last.nextBeforeId ?? undefined } : undefined, enabled: Boolean(token && customerId && enabled), refetchInterval: FALLBACK_REFETCH_INTERVAL_MS, refetchIntervalInBackground: false });
+}
+
 export function useConversationThread(customerId: string | null) {
   const { token } = useAuth();
   return useInfiniteQuery({
@@ -83,13 +103,13 @@ export function useConversationThread(customerId: string | null) {
     queryFn: ({ pageParam }) =>
       getConversationThread(
         customerId as string,
-        { before: pageParam, limit: 50 },
+        { ...pageParam, limit: 50 },
         token as string,
       ),
-    initialPageParam: undefined as string | undefined,
+    initialPageParam: undefined as MessageCursor | undefined,
     getNextPageParam: (lastPage) =>
-      lastPage.messages.length === 50 && lastPage.nextBefore
-        ? lastPage.nextBefore
+      lastPage.hasMore && lastPage.nextBefore
+        ? { before: lastPage.nextBefore, beforeId: lastPage.nextBeforeId ?? undefined }
         : undefined,
     enabled: Boolean(token) && Boolean(customerId),
     refetchInterval: FALLBACK_REFETCH_INTERVAL_MS,
@@ -115,7 +135,7 @@ export function useUpdateConversation() {
   });
 }
 
-type ThreadHistory = InfiniteData<ConversationThread, string | undefined>;
+type ThreadHistory = InfiniteData<ConversationThread, MessageCursor | undefined>;
 
 export function useMessageEvents() {
   const { token } = useAuth();
@@ -345,6 +365,7 @@ function replaceOptimisticMessage(
 
 function applyMessageEvent(queryClient: QueryClient, event: MessageEvent) {
   const { customerId, message, messageId } = event;
+  if (customerId) void queryClient.invalidateQueries({ queryKey: [KEY, "thread-search", customerId] });
   if (message?.campaignId || message?.direction === "in" || event.action === "created_inbound" || event.action === "updated_status") {
     queryClient.invalidateQueries({ queryKey: ["campaigns"] });
   }

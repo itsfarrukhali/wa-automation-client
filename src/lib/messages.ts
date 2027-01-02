@@ -4,6 +4,10 @@ import { apiRequest } from "@/lib/api";
 export type MessageDirection = "in" | "out";
 export type ConversationStatus = "open" | "pending" | "resolved";
 export type ConversationState = { status: ConversationStatus; assignedTo: { _id: string; name: string; role: string } | null };
+export type InboxParams = { limit?: number; page?: number; status?: "all" | "unread" | "needs_human"; conversationStatus?: "all" | ConversationStatus; assignment?: "all" | "mine" | "unassigned"; search?: string; searchScope?: "all" | "contacts" | "messages" | "files"; labelId?: string; segmentId?: string };
+export type MessageCursor = { before?: string; beforeId?: string };
+export type MessageSearchFilters = { search?: string; dateFrom?: string; dateTo?: string; anchorId?: string };
+export type InboxResult = { conversations: Conversation[]; total: number; pinnedCustomerIds: string[]; pinLimit: number; pagination: { page: number; hasMore: boolean } };
 export type MessageStatus =
   | "pending"
   | "sent"
@@ -42,6 +46,7 @@ export type Message = {
     | "location"
     | "contact";
   content?: string;
+  media?: { type?: string; filename?: string; mimeType?: string };
   campaignId?: string;
   template?: { name?: string; language?: string; contentVerified?: boolean };
   status: MessageStatus;
@@ -67,7 +72,7 @@ export function messageDisplayText(message: Message): string {
   if (message.contentType === "template" && (message.campaignId || message.type.startsWith("campaign_")) && !message.template?.contentVerified) {
     return `WhatsApp template: ${message.template?.name || "approved template"}${message.template?.language ? ` (${message.template.language})` : ""}`;
   }
-  return message.content ?? `[${message.contentType}]`;
+  return message.content || message.media?.filename || `[${message.media?.type || message.contentType}]`;
 }
 
 export type ConversationThread = {
@@ -86,6 +91,10 @@ export type ConversationThread = {
   conversation: ConversationState;
   messages: Message[];
   nextBefore: string | null;
+  nextBeforeId: string | null;
+  hasMore: boolean;
+  totalMatched: number;
+  searchTimezone: string;
 };
 
 export type Conversation = {
@@ -98,7 +107,9 @@ export type Conversation = {
     optedOut: boolean;
     whatsappOptIn: boolean;
   };
-  lastMessage: Message;
+  lastMessage: Message | null;
+  isPinned: boolean;
+  searchMatch: Pick<Message, "_id" | "content" | "contentType" | "sentAt" | "media"> | null;
   lastMessageAt: string;
   unreadCount: number;
   needsHuman: boolean;
@@ -107,15 +118,7 @@ export type Conversation = {
 type ApiEnvelope<T> = { success: boolean; message: string; data: T };
 
 export async function getInbox(
-  params: {
-    limit?: number;
-    status?: "all" | "unread" | "needs_human";
-    conversationStatus?: "all" | ConversationStatus;
-    assignment?: "all" | "mine" | "unassigned";
-    search?: string;
-    labelId?: string;
-    segmentId?: string;
-  },
+  params: InboxParams,
   token: string,
 ) {
   const query = new URLSearchParams();
@@ -123,7 +126,7 @@ export async function getInbox(
     if (value !== undefined && value !== "") query.set(key, String(value));
   });
   const res = await apiRequest<
-    ApiEnvelope<{ conversations: Conversation[]; total: number }>
+    ApiEnvelope<InboxResult>
   >(`/messages/inbox?${query.toString()}`, { token });
   return res.data;
 }
@@ -133,6 +136,11 @@ export async function getConversationAssignees(token: string) {
   return res.data.assignees;
 }
 
+export async function setConversationPin(customerId: string, pinned: boolean, token: string) {
+  const res = await apiRequest<ApiEnvelope<{ pinnedCustomerIds: string[]; pinLimit: number }>>(`/messages/conversations/${customerId}/pin`, { method: "PATCH", token, body: JSON.stringify({ pinned }) });
+  return res.data;
+}
+
 export async function updateConversation(customerId: string, data: { status?: ConversationStatus; assignedTo?: string | null }, token: string) {
   const res = await apiRequest<ApiEnvelope<{ conversation: ConversationState }>>(`/messages/conversations/${customerId}`, { method: "PATCH", token, body: JSON.stringify(data) });
   return res.data.conversation;
@@ -140,7 +148,7 @@ export async function updateConversation(customerId: string, data: { status?: Co
 
 export async function getConversationThread(
   customerId: string,
-  params: { before?: string; limit?: number },
+  params: MessageCursor & MessageSearchFilters & { limit?: number },
   token: string,
 ) {
   const query = new URLSearchParams();

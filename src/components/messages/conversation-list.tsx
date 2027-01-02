@@ -2,12 +2,14 @@
 "use client";
 
 import { formatDistanceToNow } from "date-fns";
-import { AlertCircle, MessageCircleMore, Search } from "lucide-react";
+import { AlertCircle, MessageCircleMore, Search, Pin, PinOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useInbox, useMessageRealtimeStatus } from "@/hooks/use-messages";
+import { useInboxPages, usePinConversation, useMessageRealtimeStatus } from "@/hooks/use-messages";
+import { inboxRows } from "@/lib/inbox-view";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 import type { ConversationStatus } from "@/lib/messages";
 import { messageDisplayText } from "@/lib/messages";
@@ -23,10 +25,13 @@ export function ConversationList({
   onSelect,
 }: {
   selectedCustomerId: string | null;
-  onSelect: (customerId: string) => void;
+  onSelect: (customerId: string, messageId?: string) => void;
 }) {
   const [status, setStatus] = useStatusFilter();
   const [search, setSearch] = useSearchFilter();
+  const deferredSearch = useDebouncedValue(search.trim(), 300);
+  const [searchScope, setSearchScope] = useState<"all" | "contacts" | "messages" | "files">("all");
+  const pin = usePinConversation();
   const [conversationStatus, setConversationStatus] = useState<"all" | ConversationStatus>("all");
   const [assignment, setAssignment] = useState<"all" | "mine" | "unassigned">("all");
   const [audience, setAudience] = useState("");
@@ -34,16 +39,18 @@ export function ConversationList({
   const activeCount = Number(Boolean(audience)) + Number(conversationStatus !== "all") + Number(assignment !== "all");
   const audienceName = audience.startsWith("label:") ? audienceData.data?.labels.find((label) => label._id === audience.slice(6))?.name : audienceData.data?.segments.find((segment) => segment._id === audience.slice(8))?.name;
   const realtimeStatus = useMessageRealtimeStatus();
-  const { data, error, isLoading } = useInbox({
+  const { data: pages, error, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInboxPages({
     status,
     conversationStatus,
     assignment,
     labelId: audience.startsWith("label:") ? audience.slice(6) : undefined,
     segmentId: audience.startsWith("segment:") ? audience.slice(8) : undefined,
-    search: search || undefined,
+    search: deferredSearch || undefined,
+    searchScope,
   });
 
-  const conversations = data?.conversations ?? [];
+  const data = pages?.pages[0];
+  const conversations = inboxRows(pages?.pages ?? []);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
@@ -52,7 +59,7 @@ export function ConversationList({
           <div>
             <h1 className="text-lg font-semibold text-foreground">Inbox</h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              {data ? `${data.total} conversation${data.total === 1 ? "" : "s"}` : "Customer conversations"}
+              {data ? `${data.total} result${data.total === 1 ? "" : "s"} · ${data.pinnedCustomerIds.length}/3 pinned` : "Customer conversations"}
             </p>
           </div>
           <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
@@ -73,11 +80,15 @@ export function ConversationList({
           <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
           <Input
             className="pl-9"
-            placeholder="Search conversations"
+            placeholder="Name, phone, message or filename"
+            aria-label="Search inbox"
+            maxLength={100}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <ChoiceMenu label="Search inbox in" className="w-full text-xs" value={searchScope} onChange={(value) => setSearchScope(value as typeof searchScope)} options={[{ value: "all", label: "Search everything" }, { value: "contacts", label: "Contacts & phone numbers" }, { value: "messages", label: "Message history" }, { value: "files", label: "Files & media" }]} />
+        {pin.isError && <p role="alert" className="text-xs text-destructive">{pin.error.message}</p>}
         <Tabs
           value={status}
           onValueChange={(v) => setStatus(v as typeof status)}
@@ -117,13 +128,13 @@ export function ConversationList({
           </div>
         ) : (
           conversations.map((conversation) => (
+            <div key={conversation.customer._id} className="relative">
             <button
-              key={conversation.customer._id}
               type="button"
-              onClick={() => onSelect(conversation.customer._id)}
+              onClick={() => onSelect(conversation.customer._id, conversation.searchMatch?._id)}
               aria-pressed={selectedCustomerId === conversation.customer._id}
               className={cn(
-                "flex w-full flex-col gap-1.5 border-b px-4 py-3.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex w-full flex-col gap-1.5 border-b px-4 py-3.5 pr-12 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 selectedCustomerId === conversation.customer._id && "bg-emerald-50/80",
               )}
             >
@@ -137,11 +148,14 @@ export function ConversationList({
                   })}
                 </span>
               </div>
+              {(deferredSearch || searchScope === "contacts") && <p className="truncate text-xs text-muted-foreground">{conversation.customer.whatsappNumber || conversation.customer.phone}</p>}
               <p className="truncate text-sm text-muted-foreground">
-                {conversation.lastMessage.direction === "out" && "You: "}
-                {messageDisplayText(conversation.lastMessage)}
+                {conversation.lastMessage?.direction === "out" && "You: "}
+                {conversation.lastMessage ? messageDisplayText(conversation.lastMessage) : "No messages yet — open customer"}
               </p>
+              {conversation.searchMatch && <p className="truncate text-xs text-primary">Match: {conversation.searchMatch.media?.filename || conversation.searchMatch.content || conversation.searchMatch.media?.type || "Message"}</p>}
               <div className="flex items-center gap-1.5">
+                {conversation.isPinned && <Badge variant="secondary" className="gap-1 text-primary"><Pin className="size-3" />Pinned</Badge>}
                 <Badge variant="secondary" className="capitalize">{conversation.conversation?.status ?? "open"}</Badge>
                 {conversation.conversation?.assignedTo && <Badge variant="secondary">{conversation.conversation.assignedTo.name}</Badge>}
                 {conversation.unreadCount > 0 && (
@@ -160,8 +174,11 @@ export function ConversationList({
                 )}
               </div>
             </button>
+            <Button type="button" size="icon" variant="ghost" className="absolute bottom-3 right-2 size-8" disabled={pin.isPending} aria-label={`${conversation.isPinned ? "Unpin" : "Pin"} ${conversation.customer.name}`} title={conversation.isPinned ? "Unpin chat" : "Pin chat (maximum 3)"} onClick={() => pin.mutate({ customerId: conversation.customer._id, pinned: !conversation.isPinned })}>{conversation.isPinned ? <PinOff className="size-4 text-primary" /> : <Pin className="size-4 text-muted-foreground" />}</Button>
+            </div>
           ))
         )}
+        {hasNextPage && <div className="p-3 text-center"><Button variant="outline" size="sm" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>{isFetchingNextPage ? "Loading…" : "Load more results"}</Button></div>}
       </ScrollArea>
     </div>
   );
